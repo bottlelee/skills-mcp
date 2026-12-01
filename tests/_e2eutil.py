@@ -1,0 +1,116 @@
+"""Shared helpers for the transport e2e tests (T045 / T046 / T047).
+
+These tests exercise the **real** transports only — a real `uvicorn` server (or a
+real `python -m mcp_skills stdio` subprocess) and the **real** MCP SDK client.
+The transport layer is never mocked (SC-008): every assertion is evidence that a
+genuine HTTP/stdio round-trip through `web.build_app` / the stdio entrypoint
+behaves per `contracts/mcp-tools.md`.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import socket
+from contextlib import asynccontextmanager
+
+import uvicorn
+
+from mcp_skills.server import build_server
+from mcp_skills.web import build_app
+
+
+def store_env(tmp) -> dict:
+    """Env mapping for a fresh ``local`` store rooted under ``tmp``.
+
+    ``PYTHONPATH`` points at the repo ``src`` dir so a spawned ``python -m
+    mcp_skills`` subprocess (T047) can import the package regardless of how the
+    test process itself was launched.
+    """
+    from pathlib import Path
+
+    tmp = Path(tmp)
+    home = tmp / "home"
+    project = tmp / "project"
+    home.mkdir(parents=True, exist_ok=True)
+    project.mkdir(parents=True, exist_ok=True)
+    src = Path(__file__).resolve().parents[1] / "src"
+    env = {
+        "MCP_SKILLS_STORE": "local",
+        "MCP_SKILLS_HOME": str(home),
+        "MCP_SKILLS_PROJECT": str(project),
+        "MCP_SKILLS_DATA": str(home / "skills.db"),
+        "PYTHONPATH": str(src) + os.pathsep + os.environ.get("PYTHONPATH", ""),
+    }
+    return env
+
+
+@asynccontextmanager
+async def uvicorn_serve(app):
+    """Serve ``app`` on an ephemeral loopback port; yield the base URL.
+
+    Binds its own socket up front so the port is known before ``serve`` runs.
+    On exit it requests a graceful shutdown and swallows the cancellation that
+    follows (uvicorn raises ``CancelledError`` mid ``main_loop``).
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(64)
+    port = sock.getsockname()[1]
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        while not server.started:
+            await asyncio.sleep(0.01)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        task.cancel()
+        try:
+            await task
+        except BaseException:  # CancelledError on teardown
+            pass
+
+
+@asynccontextmanager
+async def http_server(tmp, monkeypatch, *, token=None):
+    """Build a real server behind a fresh local store and serve it.
+
+    ``token`` (``MCP_SKILLS_HTTP_TOKEN``) enables the bearer gate so T046 can
+    prove the protected endpoints reject unauthenticated traffic while
+    ``/health`` stays open. Yields the base URL.
+    """
+    env = store_env(tmp)
+    if token is not None:
+        env["MCP_SKILLS_HTTP_TOKEN"] = token
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    server = build_server()
+    app = build_app(server)
+    async with uvicorn_serve(app) as base:
+        yield base
+
+
+def _first_text(result) -> str:
+    """Text of the first ``TextContent`` in a call/resource result.
+
+    The MCP SDK names the payload field differently per result type:
+    ``CallToolResult.content`` vs ``ReadResourceResult.contents`` — accept both.
+    """
+    contents = getattr(result, "contents", None)
+    if contents is None:
+        contents = result.content
+    return contents[0].text
+
+
+def as_json(result) -> dict:
+    """Parse the single JSON ``TextContent`` out of a tool-call result."""
+    return json.loads(_first_text(result))
+
+
+def as_text(result) -> str:
+    """Return the raw text of the first ``TextContent`` of a result."""
+    return _first_text(result)

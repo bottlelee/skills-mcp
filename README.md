@@ -1,0 +1,196 @@
+# mcp-skills
+
+A reusable procedural-knowledge (SOP) library exposed as an **MCP server**. It forms a
+closed loop for agents:
+
+```
+discover (index) → load on demand (skill full text) → execute → review (record runs) → evolve (update existing /沉淀 new)
+```
+
+The server is a disciplined store, **not** an autonomous editor: it owns hard constraints
+(storage, validation, hashing, capacity caps, quality evidence) and **never** auto-archives
+or auto-updates. The agent judges which skill matches a task; the **user approves every
+write**.
+
+## Two scopes
+
+| Scope    | Meaning              | Where it lives (local backend)            |
+|----------|----------------------|-------------------------------------------|
+| `global` | cross-project        | `$MCP_SKILLS_HOME` (default `~/.mcp-skills`) |
+| `project`| current project only | `<projectRoot>/` when `MCP_SKILLS_PROJECT` set |
+
+The same skill name may coexist independently in each scope. Scope is always explicit in URIs
+and tool parameters — there is no default scope and no cross-scope shadowing.
+
+## The two-phase write flow (mandatory)
+
+Every mutation (`create` / `update` / `rollback` / `delete` / `move` / `restore`) goes through
+**`propose` → show the full diff → explicit user consent → `apply`**. The server never edits
+`skills/` directly, and `apply_skill_change` is the client-side tool-approval gate.
+
+```
+propose_skill_change(action, scope, skill_id, content, reason, …)
+   ──▶ { ok, proposal_id, diff, warnings, merge_candidates, expires_at, next }
+        (writes NOTHING; computes a unified diff + base/content sha256)
+
+   [ human reviews the diff ]
+
+apply_skill_change(proposal_id)
+   ──▶ { ok, scope, skill_id, version, invalidated }
+        (bumps version, appends history/audit, regenerates the index)
+```
+
+A proposal carries a TTL (default 24h). If the skill changes after a proposal is created, the
+stale proposal fails to apply with `PROPOSAL_STALE`. Applying one pending proposal for a skill
+invalidates the others for that skill.
+
+## What the server exposes
+
+**Resources (read-only, `text/markdown`)**
+
+| URI | Description |
+|---|---|
+| `skills://index` | Two-scope lightweight index (name, description, tags, ver, runs ok/total, updated, cap). Read first. |
+| `skills://template` | New-skill skeleton (frontmatter + fixed sections). |
+| `skills://skill/<scope>/<name>` | Current full skill text. |
+| `skills://skill/<scope>/<name>/history` | Version list. |
+| `skills://skill/<scope>/<name>/version/<n>` | Full text of one version. |
+| `skills://proposal/<id>` | Proposal detail (diff, warnings, expiry). |
+
+**Tools**
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `search_skills(query?, scope?, tags?)` | read | Case-insensitive substring over name+description+tags; exact multi-value tag filter; all-empty returns the full scope set. |
+| `propose_skill_change(action, scope, skill_id?, content?, reason, target_version?, target_scope?, session?)` | write | Validate + unified diff + hashes; writes nothing. |
+| `apply_skill_change(proposal_id, session?)` | write (gated) | Apply **only** after the user has seen the diff and consented. |
+| `discard_proposal(proposal_id, reason?, session?)` | write | Reject a proposal → `discarded`. |
+| `list_proposals(scope?)` | read | Pending / terminal proposals (no full diff). |
+| `record_skill_run(scope, skill_id, outcome, notes?, session?)` | write | Record an execution outcome; returns `{stats, recent[≤3]}`. |
+
+Every tool returns a single JSON object: `{ "ok": true, … }` on success, or
+`{ "ok": false, "error": "<CODE>", "message": "…" }` with the MCP `isError` flag set.
+
+## Storage: pure text, two interchangeable backends
+
+Content is canonical Markdown + JSONL — diffable, human-readable, git-friendly. The same domain
+model lives behind one `StoreBackend` interface, with two implementations:
+
+- **`local`** (`LocalFS`) — on-disk git-friendly layout (`skills/<slug>/skill.md`,
+  `history.jsonl`, `versions/v<N>.md`, `runs.jsonl`, `proposals/`, `archive/`, `audit.jsonl`,
+  generated `index.md`). For stdio / local mode. Per-skill `flock` + scope-level lock; atomic
+  temp-file + rename writes.
+- **`sqlite`** (WAL single file) — the same content stored as TEXT in one WAL database. For
+  center / multi-machine shared mode. Per-thread connections, `busy_timeout`, WAL single-writer.
+
+The index is auto-generated (never hand-maintained) and listed **alphabetically within scope** —
+it is a matching table, never a ranking.
+
+## Capacity governance (evidence, not verdict)
+
+Each scope has an active-skill cap (default 50, `MCP_SKILLS_MAX_SKILLS_PER_SCOPE`; `0` =
+unlimited), enforced at **both** `propose` and `apply` with a `CAP_REACHED` error. On cap the
+server surfaces `eviction_candidates` (`never_run` > `stale` > `failing`) and an index
+`## cap pressure` section at ≥90% of cap — evidence only. Eviction is always a manual
+two-step archive (`propose(action=delete)` → diff → consent → `apply`), and archived skills are
+restorable.
+
+## Environment variables
+
+| Var | Default | Purpose |
+|---|---|---|
+| `MCP_SKILLS_STORE` | `local` | Backend: `local` (stdio/local) / `sqlite` (center) |
+| `MCP_SKILLS_HOME` | `~/.mcp-skills` | local: global scope root |
+| `MCP_SKILLS_PROJECT` | unset | local: project root path (unset → project scope disabled) |
+| `MCP_SKILLS_DATA` | `~/.mcp-skills/skills.db` | sqlite: db file path |
+| `MCP_SKILLS_PROJECT_SLUG` | unset | sqlite: project slug (unset → project disabled) |
+| `MCP_SKILLS_HISTORY_LIMIT` | `10` | versions kept per skill |
+| `MCP_SKILLS_PROPOSAL_TTL_HOURS` | `24` | proposal TTL |
+| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `14` | terminal-proposal GC retention |
+| `MCP_SKILLS_RUNS_LIMIT` | `200` | runs kept per skill |
+| `MCP_SKILLS_MAX_SKILLS_PER_SCOPE` | `50` | active-skill cap per scope (`0` = unlimited) |
+| `MCP_SKILLS_STALE_DAYS` | `90` | `stale` signal threshold |
+| `MCP_SKILLS_ARCHIVE_KEEP_DAYS` | `180` | archive GC retention (`0` = unlimited) |
+| `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP listen port |
+| `MCP_SKILLS_HTTP_TOKEN` | unset | optional Bearer token |
+
+## Entry modes (one codebase, three transports)
+
+```bash
+# stdio — local agent; the client launches the process directly
+export MCP_SKILLS_PROJECT=/path/to/your-project
+python -m mcp_skills stdio
+
+# HTTP — center deployment; serves /sse + /mcp + /health on 0.0.0.0:9527
+export MCP_SKILLS_STORE=sqlite MCP_SKILLS_DATA=/tmp/s.db MCP_SKILLS_PROJECT_SLUG=proj \
+       MCP_SKILLS_HTTP_TOKEN=secret
+python -m mcp_skills http
+```
+
+HTTP routing (single ASGI dispatcher in `web.py`):
+
+```
+GET  /health      → {"status":"ok"}   (no auth — container HEALTHCHECK)
+POST /sse,/messages/ → SDK SSE transport    (Bearer if MCP_SKILLS_HTTP_TOKEN set)
+POST /mcp          → SDK Streamable HTTP     (Bearer if MCP_SKILLS_HTTP_TOKEN set)
+else               → 404 {"detail":"not found"}
+```
+
+prefer `/mcp` (Streamable HTTP) for center deployments; `/sse` is the legacy transport.
+
+## Development
+
+```bash
+pip install -e ".[test]"     # deps: mcp==1.30.0, pyyaml, uvicorn, starlette; test: pytest, httpx
+.venv/bin/python -m pytest -q tests   # fast host iteration
+```
+
+## Container delivery gate (Constitution Principle I)
+
+`make test` is the single delivery / CI verdict: it builds the image and runs
+`pytest tests` inside it. Green is required before delivery; host-side `pytest` does not count.
+
+```bash
+make test
+# ≙ podman build --format docker -t mcp-skills . \
+#     && podman run --rm --entrypoint python3 mcp-skills -m pytest -q tests
+```
+
+```bash
+podman run -d --name skills -p 9527:9527 -v skills-data:/data \
+     -e MCP_SKILLS_HTTP_TOKEN=*** mcp-skills
+```
+
+The image is non-root, exposes `VOLUME ["/data"]`, and serves HTTP (SSE + Streamable HTTP) by
+default. End-to-end tests start a real `uvicorn` over real ports and drive both `/mcp` and
+`/sse` with the real MCP SDK client — the transport is never mocked.
+
+## Project layout
+
+```text
+pyproject.toml
+Dockerfile            # podman build (make test gate)
+Makefile              # make test / run / shell / build
+README.md
+templates/skill.md    # skills://template
+skills/boxer.md       # seed skill
+tests/
+  unit/               # store / validation / diff / merge (dual-backend parametrized)
+  integration/        # propose/apply loop, runs, capacity (dual-backend)
+  e2e/                # real uvicorn + SDK client over /mcp and /sse
+src/mcp_skills/
+  __main__.py         # CLI: stdio | http
+  server.py           # FastMCP assembly (instructions / resources / tools)
+  web.py              # ASGI path-dispatch: /health, /sse, /mcp, Bearer auth
+  config.py           # env-var parsing (Config dataclass)
+  service.py          # backend-agnostic propose/apply/read orchestration
+  store/
+    base.py           # StoreBackend interface + domain models
+    local.py          # LocalFS backend
+    sqlite.py         # SQLite backend (WAL single-file)
+    skill.py          # frontmatter / canonical / validate / secret scan
+    merge.py          # merge_candidates similarity
+    index.py          # index generation + eviction classification
+    diff.py           # unified diff
+    lock.py           # flock + atomic writes (local backend)
+```
