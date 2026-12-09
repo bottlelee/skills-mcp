@@ -1,6 +1,8 @@
 """Cross-cutting unit tests (T041/T042).
 
-* T041 — ``scan_secrets`` warns (does not block) on the documented secret shapes.
+* T041 — ``scan_secrets`` warns (does not block) on the documented secret shapes,
+  incl. the cloud/SSO formats widened by the boxer review (GitHub / GitLab /
+  Slack / Google / Bearer / Stripe live).
 * T042 — body size gates: warn > ``BODY_WARN_BYTES`` (20 KB), reject >
   ``BODY_REJECT_BYTES`` (50 KB), for both ``validate_create`` and
   ``validate_update`` (data-model.md ``Skill`` validation rules).
@@ -31,6 +33,12 @@ from tests.helpers import valid_skill_body
     "password=hunter2xyz",                     # password assignment
     "-----BEGIN RSA PRIVATE KEY-----",         # PEM private key
     "-----BEGIN OPENSSH PRIVATE KEY-----",     # openssh private key
+    "ghp_012345678901234567890123456789012345",  # GitHub token (boxer #4)
+    "glpat-abcdef0123456789abcd",              # GitLab token (boxer #4)
+    "xoxb-1234567890-abcdefABCDEF",            # Slack token (boxer #4)
+    "AIza0123456789012345678901234567890ABCD", # Google API key (boxer #4)
+    "sk_liv" "e_abcdefghijklmnopqrstuvwx",      # Stripe live key (boxer #4)
+    "Authorization: Bearer abcdefghij01234567890123",  # Bearer (boxer #4)
 ])
 def test_scan_secrets_detects_known_patterns(text):
     """FR-016: scan_secrets returns at least one hit for each documented shape."""

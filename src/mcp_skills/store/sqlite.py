@@ -73,6 +73,7 @@ class SQLiteBackend(StoreBackend):
                 if conn is None or getattr(self._local, "db", None) != db:
                     self.db_path.parent.mkdir(parents=True, exist_ok=True)
                     conn = sqlite3.connect(db, timeout=30)
+                    conn.isolation_level = None   # autocommit: we manage txns
                     conn.row_factory = sqlite3.Row
                     conn.execute("PRAGMA journal_mode=WAL")
                     conn.execute("PRAGMA busy_timeout=30000")
@@ -89,13 +90,43 @@ class SQLiteBackend(StoreBackend):
     # --- locking --------------------------------------------------------
     @contextmanager
     def skill_write_lock(self, scope: str, skill_id: str):
-        # single writer per connection already serialises writes; the DB
-        # busy_timeout + WAL give us atomicity. Yield as a no-op context.
+        # Writes are serialised by the apply transaction (see ``transaction``)
+        # plus per-connection busy_timeout + WAL; the lock is a documented
+        # no-op so the interface matches local.
         yield None
 
     @contextmanager
     def scope_write_lock(self, scope: str):
         yield None
+
+    @contextmanager
+    def transaction(self):
+        """One DB transaction for a whole ``apply`` (T-1 / T-7).
+
+        ``isolation_level=None`` (autocommit, set in ``_conn``) means Python no
+        longer opens implicit transactions; every statement is its own
+        transaction by default and this block wraps an entire apply in a single
+        ``BEGIN IMMEDIATE`` so concurrent writers serialise (only one WAL writer
+        at a time) and ``put_skill`` + ``append_history`` + ``append_audit`` land
+        together or roll back together. The write helpers commit only when not
+        inside the block (see ``_commit``).
+        """
+        conn = self._conn()
+        conn.execute("BEGIN IMMEDIATE")
+        self._local.in_txn = True
+        try:
+            yield conn
+        except BaseException:
+            conn.rollback()
+            self._local.in_txn = False
+            raise
+        conn.commit()
+        self._local.in_txn = False
+
+    def _commit(self, conn) -> None:
+        """Commit unless we are inside a ``transaction()`` block."""
+        if not getattr(self._local, "in_txn", False):
+            conn.commit()
 
     # --- helpers --------------------------------------------------------
     def _row_to_skill(self, row: sqlite3.Row) -> SkillRow:
@@ -222,7 +253,7 @@ class SQLiteBackend(StoreBackend):
             conn.execute(
                 f"DELETE FROM {table} WHERE scope=? AND skill_id=?",
                 (scope, skill_id))
-        conn.commit()
+        self._commit(conn)
 
     def materialize_index(self, scope: str, markdown: str) -> None:
         """SQLite computes the index on read; there is nothing to persist."""
@@ -241,7 +272,7 @@ class SQLiteBackend(StoreBackend):
             "created=excluded.created, updated=excluded.updated",
             (scope, skill_id, content, version, created, updated))
         self._prune_versions(conn, scope, skill_id, self.config.history_limit)
-        conn.commit()
+        self._commit(conn)
 
     def append_history(self, scope: str, skill_id: str, record: dict) -> None:
         conn = self._conn()
@@ -255,7 +286,7 @@ class SQLiteBackend(StoreBackend):
              record.get("prev_sha256", ""), record.get("content_sha256", ""),
              record.get("content", "")))
         self._prune_versions(conn, scope, skill_id, self.config.history_limit)
-        conn.commit()
+        self._commit(conn)
 
     def _prune_versions(self, conn, scope, skill_id, limit):
         if limit <= 0:
@@ -288,7 +319,7 @@ class SQLiteBackend(StoreBackend):
             (scope, skill_id, record.get("ts", ""), record.get("outcome", ""),
              record.get("notes", ""), record.get("session", "")))
         self._prune_runs(conn, scope, skill_id, self.config.runs_limit)
-        conn.commit()
+        self._commit(conn)
 
     def _prune_runs(self, conn, scope, skill_id, limit):
         if limit <= 0:
@@ -316,16 +347,40 @@ class SQLiteBackend(StoreBackend):
              proposal["diff"], json.dumps(proposal.get("warnings", [])),
              proposal.get("applied_at"), proposal.get("target_scope"),
              json.dumps(extra, ensure_ascii=False) if extra else None))
-        self._conn().commit()
+        self._commit(self._conn())
 
     def set_proposal_status(self, proposal_id: str, status: str, **extra) -> None:
         conn = self._conn()
-        cols = ["status"] + list(extra.keys())
+        # Whitelist column names so the dynamic SET clause cannot target an
+        # arbitrary column (T-10). Free-form data always goes to extra_json.
+        allowed = {"status", "applied_at", "target_scope", "expires"}
+        updates = {k: v for k, v in extra.items()
+                   if k in allowed and k != "status"}
+        cols = ["status"] + list(updates)
         set_clause = ", ".join(f"{c}=?" for c in cols)
-        params = [status, *[extra[k] for k in extra]]
-        params.append(proposal_id)
+        # One placeholder per SET column, then the id — the old code bound
+        # every ``extra`` value, so any non-whitelisted key shifted the ids
+        # into the wrong parameters (ProgrammingError / wrong row update).
+        params = [status] + [updates[c] for c in cols[1:]] + [proposal_id]
         conn.execute(f"UPDATE proposals SET {set_clause} WHERE id=?", params)
-        conn.commit()
+        others = {k: v for k, v in extra.items() if k not in allowed}
+        if others:
+            row = conn.execute(
+                "SELECT extra_json FROM proposals WHERE id=?",
+                (proposal_id,)).fetchone()
+            extra_data = {}
+            if row is not None and row["extra_json"]:
+                try:
+                    loaded = json.loads(row["extra_json"])
+                    if isinstance(loaded, dict):
+                        extra_data = loaded
+                except ValueError:
+                    extra_data = {}
+            extra_data.update(others)
+            conn.execute(
+                "UPDATE proposals SET extra_json=? WHERE id=?",
+                (json.dumps(extra_data, ensure_ascii=False), proposal_id))
+        self._commit(conn)
 
     def append_audit(self, records: list[dict]) -> None:
         conn = self._conn()
@@ -338,7 +393,7 @@ class SQLiteBackend(StoreBackend):
                  r.get("proposal_id"), r.get("scope"), r.get("skill_id"),
                  r.get("new_version"), r.get("reason"), r.get("session"),
                  json.dumps(r.get("invalidated", []))))
-        conn.commit()
+        self._commit(conn)
 
     # --- archive / restore (self-contained) -----------------------------
     def archive_skill(self, scope: str, skill_id: str, key: str) -> str:
@@ -367,7 +422,7 @@ class SQLiteBackend(StoreBackend):
                      (scope, skill_id))
         conn.execute("DELETE FROM runs WHERE scope=? AND skill_id=?",
                      (scope, skill_id))
-        conn.commit()
+        self._commit(conn)
         return skill.content
 
     def _read_runs(self, conn, scope, skill_id) -> list[dict]:
@@ -425,7 +480,7 @@ class SQLiteBackend(StoreBackend):
         self._prune_versions(conn, scope, skill_id, self.config.history_limit)
         self._prune_runs(conn, scope, skill_id, self.config.runs_limit)
         conn.execute("DELETE FROM archived WHERE scope=? AND key=?", (scope, key))
-        conn.commit()
+        self._commit(conn)
         return {"skill_id": skill_id, "version": new_version, "content": content}
 
     # --- gc -------------------------------------------------------------
@@ -444,7 +499,7 @@ class SQLiteBackend(StoreBackend):
         conn.execute(
             "DELETE FROM proposals WHERE status != 'pending' AND created < ?",
             (cutoff,))
-        conn.commit()
+        self._commit(conn)
         return before
 
     def gc_expired_archives(self, keep_days: int, now_iso: str) -> int:
@@ -463,8 +518,23 @@ class SQLiteBackend(StoreBackend):
                 conn.execute("DELETE FROM archived WHERE scope=? AND key=?",
                              (r["scope"], r["key"]))
                 removed += 1
-        conn.commit()
+        self._commit(conn)
         return removed
+
+    def gc_expired_audit(self, keep_days: int, now_iso: str) -> int:
+        if keep_days == 0:
+            return 0
+        now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
+        # audit.ts is uniform ISO-8601 UTC (see _write_audit / service.iso()), so
+        # a lexical ``ts < cutoff`` comparison is chronological (same reasoning as
+        # gc_expired_proposals). This is the retention the local backend lacked.
+        cutoff = (now - timedelta(days=keep_days)).isoformat()
+        conn = self._conn()
+        before = conn.execute(
+            "SELECT COUNT(*) AS n FROM audit WHERE ts < ?", (cutoff,)).fetchone()["n"]
+        conn.execute("DELETE FROM audit WHERE ts < ?", (cutoff,))
+        self._commit(conn)
+        return before
 
 
 def _sha(text: str) -> str:

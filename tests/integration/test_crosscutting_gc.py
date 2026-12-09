@@ -154,6 +154,49 @@ def test_archive_gc_after_keep_days(backend):
     assert service.backend.list_archives(scope) == []
 
 
+def test_audit_gc_after_keep_days(backend):
+    """T043d (boxer #2): audit records older than ``audit_keep_days`` (default
+    30) are pruned by ``gc_expired_audit``; fresh ones survive. This is the
+    retention the audit trail previously lacked (unbounded growth DoS)."""
+    _, service, _ = backend
+    scope = "global"
+
+    # one applied proposal => one audit entry
+    _seed(service, scope, "svc")
+    assert len(_audit_ops(service, scope)) == 1
+
+    # backdate the audit rows beyond audit_keep_days (default 30)
+    backend = service.backend
+    stamp = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
+    if isinstance(backend, LocalFSBackend):
+        from pathlib import Path
+        path = Path(backend.scope_root(scope)) / "audit.jsonl"
+        rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+        for r in rows:
+            r["ts"] = stamp
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows),
+                        encoding="utf-8")
+    else:
+        backend._conn().execute("UPDATE audit SET ts = ?", (stamp,))
+        backend._conn().commit()
+
+    removed = service.backend.gc_expired_audit(
+        service.config.audit_keep_days, iso(utcnow()))
+    assert removed == 1
+    assert _audit_ops(service, scope) == []
+
+
+def test_audit_gc_keep_zero_never_prunes(backend):
+    """A keep of 0 means 'keep forever' (consistent with the other GC knobs)."""
+    _, service, _ = backend
+    scope = "global"
+    _seed(service, scope, "svc")
+    removed = service.backend.gc_expired_audit(
+        0, iso(utcnow()))
+    assert removed == 0
+    assert len(_audit_ops(service, scope)) == 1   # nothing pruned
+
+
 # --- module-local helpers reused across the gc tests ----------------------
 
 def _age_archive(service, scope, days):

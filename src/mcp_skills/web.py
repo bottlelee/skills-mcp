@@ -15,7 +15,9 @@ plain ASGI callables for HTTP requests only).
 """
 from __future__ import annotations
 
+import hmac
 import json
+import os
 
 from uvicorn import Config, Server
 
@@ -37,6 +39,18 @@ async def _not_found(send) -> None:
     await _send_json(send, {"detail": "not found"}, status=404)
 
 
+def _allow_no_auth() -> bool:
+    """Opt-in to run HTTP with no bearer token (default: NOT allowed).
+
+    The secure default is fail-closed: an HTTP deployment with no
+    ``MCP_SKILLS_HTTP_TOKEN`` must not serve. Set ``MCP_SKILLS_ALLOW_NO_AUTH=1``
+    only for local testing. ``/health`` stays unauthenticated regardless (the
+    container HEALTHCHECK cannot present a Bearer header).
+    """
+    return os.environ.get("MCP_SKILLS_ALLOW_NO_AUTH", "").strip().lower() in {
+        "1", "true", "yes", "on"}
+
+
 def build_app(server) -> object:
     """Return the root ASGI app for the given FastMCP ``server``."""
     settings = server.settings
@@ -44,6 +58,16 @@ def build_app(server) -> object:
     message_path = getattr(settings, "message_path", "/messages/")
     mcp_path = getattr(settings, "streamable_http_path", "/mcp")
     token = _config_token()
+
+    # Fail-closed auth gate (boxer HIGH): with no token configured, refuse to
+    # build a serving app instead of opening the whole tool surface to anyone
+    # who can reach the port. The gate below is therefore only reached when a
+    # token IS set (enforced) or the operator explicitly opted out.
+    if not token and not _allow_no_auth():
+        raise ValueError(
+            "MCP_SKILLS_HTTP_TOKEN is required for HTTP mode "
+            "(set MCP_SKILLS_ALLOW_NO_AUTH=1 to run unauthenticated, "
+            "e.g. for local testing)")
 
     # Materialise both sub-apps (also creates the streamable session manager).
     sse_app = server.sse_app()
@@ -101,7 +125,6 @@ async def _lifespan(session_manager, receive, send):
 
 
 def _config_token() -> str | None:
-    import os
     tok = os.environ.get("MCP_SKILLS_HTTP_TOKEN")
     return tok or None
 
@@ -116,7 +139,12 @@ def _authorized(scope: dict, token: str) -> bool:
         provided = auth[len("Bearer "):].strip()
     else:
         provided = auth.strip()
-    return provided == token and len(provided) > 0
+    # T-11 / T-3b: constant-time compare (avoids a timing side-channel on the
+    # shared secret). Scope isolation itself is the tenant boundary — the
+    # service layer's _require_scope rejects any scope other than the enabled
+    # global/project scopes, so a valid token opens only those.
+    return len(provided) > 0 and hmac.compare_digest(
+        provided.encode("utf-8"), token.encode("utf-8"))
 
 
 def _decode_headers(raw) -> dict:
@@ -133,7 +161,6 @@ def _decode_headers(raw) -> dict:
 
 
 def run_http(server, host: str = "0.0.0.0", port: int | None = None) -> None:
-    import os
     if port is None:
         port = int(os.environ.get("MCP_SKILLS_HTTP_PORT", "9527"))
     app = build_app(server)

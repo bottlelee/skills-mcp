@@ -24,11 +24,19 @@ BODY_REJECT_BYTES = 50 * 1024
 REQUIRED_SECTIONS = ("適用場景", "步驟")
 
 # secret heuristics (design §7). Warning only; user confirms before apply.
+# Patterns widened by boxer #4 to cover the common cloud/SSO token formats that
+# the original set (OpenAI / AWS id / api_key / password / PEM) missed.
 SECRET_RE = re.compile(
     r"""
     (?:
-      sk-[A-Za-z0-9]{16,}                       # OpenAI-style key
+      sk_live_[A-Za-z0-9]{24,}                 # Stripe live secret key
+    | sk-[A-Za-z0-9]{16,}                       # OpenAI-style key
+    | gh[pousr]_[A-Za-z0-9]{36,}                # GitHub token
+    | glpat-[A-Za-z0-9\-_]{20,}                 # GitLab token
+    | xox[baprs]-[A-Za-z0-9-]{10,}              # Slack token
+    | AIza[0-9A-Za-z\-_]{35}                    # Google API key
     | AKIA[0-9A-Z]{16}                          # AWS access key id
+    | bearer\s+[A-Za-z0-9._\-]{20,}=*           # Bearer auth token
     | api[_-]?key\s*[=:]\s*['\"]?[A-Za-z0-9_\-]{12,}
     | password\s*[=:]\s*['\"]?\S{6,}
     | -----BEGIN\s+(?:RSA|EC|OPENSSH|DSA|PGP)?\s+PRIVATE\s+KEY-----
@@ -88,6 +96,11 @@ def split_markdown(text: str) -> ParsedSkill:
                     fm = yaml.safe_load(fm_text) or {}
                 except yaml.YAMLError:
                     fm = {}
+                if not isinstance(fm, dict):
+                    # A non-mapping frontmatter (e.g. a YAML list) is
+                    # corrupt; degrade to "no frontmatter" instead of
+                    # crashing every consumer with AttributeError.
+                    fm = {}
                 return ParsedSkill(frontmatter=fm, body=body)
     # no frontmatter
     return ParsedSkill(frontmatter={}, body=s.strip())
@@ -103,8 +116,14 @@ def build_canonical(
     description: str,
     tags: list[str],
     body: str,
+    depends_on: list[str] | None = None,
 ) -> str:
-    """Assemble the canonical skill.md bytes (design §3.9)."""
+    """Assemble the canonical skill.md bytes (design §3.9).
+
+    ``depends_on`` is the optional agent-owned dependency list (skill ids the
+    skill requires). It is preserved only when not ``None``: a skill with no
+    dependencies has no ``depends_on`` key.
+    """
     fm = {
         "scope": scope,
         "version": version,
@@ -114,10 +133,49 @@ def build_canonical(
         "description": description,
         "tags": list(tags),
     }
+    if depends_on is not None:
+        fm["depends_on"] = list(depends_on)
     fm_text = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True,
                              default_flow_style=False, width=4096)
     body_text = body if body.endswith("\n") else body + "\n"
     return "---\n" + fm_text + "---\n\n" + body_text
+
+
+def parse_depends_on_value(value: object) -> list[str]:
+    """Parse and validate a ``depends_on`` frontmatter value.
+
+    Accepts a list of skill-id strings. Raises ``ValueError`` with a
+    human-readable message when the value is not a list or an entry is not
+    a valid slug.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(
+            "frontmatter 'depends_on' must be a list of skill ids")
+    items = list(value)
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, str):
+            raise ValueError(
+                "frontmatter 'depends_on' entries must be strings")
+        if not validate_slug(item):
+            raise ValueError(
+                f"frontmatter 'depends_on' entry {item!r} is not a valid skill id")
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def extract_depends_on(parsed: ParsedSkill) -> list[str]:
+    """Extract the declared dependency ids from a parsed skill.
+
+    Returns ``[]`` when the skill has no ``depends_on`` frontmatter key.
+    Raises ``ValueError`` when the value is present but invalid.
+    """
+    if "depends_on" not in parsed.frontmatter:
+        return []
+    return parse_depends_on_value(parsed.frontmatter["depends_on"])
 
 
 def canonical_sha256(canonical: str) -> str:
@@ -136,6 +194,37 @@ def scan_secrets(text: str) -> list[str]:
             seen.add(h)
             uniq.append(h)
     return uniq
+
+
+def _scan_text(parsed: ParsedSkill) -> str:
+    """Full text the secret scan should cover: frontmatter + body (T-5).
+
+    Scanning only ``parsed.body`` let a secret in ``description``/``tags``/
+    ``name`` (frontmatter) bypass the warning gate, so reconstruct the
+    frontmatter and scan it together with the body.
+    """
+    fm_lines = []
+    for k, v in parsed.frontmatter.items():
+        if isinstance(v, (list, tuple)):
+            fm_lines.append(f"{k}: [{', '.join(str(x) for x in v)}]")
+        else:
+            fm_lines.append(f"{k}: {v}")
+    return "\n".join(fm_lines) + "\n\n" + parsed.body
+
+
+def _validate_depends_on(res: ValidationResult, slug: str, fm: dict) -> None:
+    """FR-002: `depends_on`, when present, must be a list of valid skill ids
+    and must not contain the skill's own id."""
+    if "depends_on" not in fm:
+        return
+    try:
+        deps = parse_depends_on_value(fm["depends_on"])
+    except ValueError as exc:
+        res.errors.append(str(exc))
+        return
+    if slug in deps:
+        res.errors.append(
+            f"frontmatter 'depends_on' must not contain the skill's own id ({slug!r})")
 
 
 def validate_create(
@@ -172,6 +261,8 @@ def validate_create(
         res.errors.append(
             f"frontmatter 'scope' ({fm.get('scope')!r}) must equal target scope ({scope!r})")
 
+    _validate_depends_on(res, slug, fm)
+
     body = parsed.body
     body_len = len(body.encode("utf-8"))
     if body_len > BODY_REJECT_BYTES:
@@ -188,7 +279,7 @@ def validate_create(
     for s in missing:
         res.warnings.append(f"body missing section: ## {s}")
 
-    secrets = scan_secrets(body)
+    secrets = scan_secrets(_scan_text(parsed))
     for s in secrets:
         res.warnings.append(f"potential secret detected: {s}")
 
@@ -223,6 +314,8 @@ def validate_update(
     if not fm.get("description"):
         res.errors.append("frontmatter field 'description' is required")
 
+    _validate_depends_on(res, slug, fm)
+
     body = parsed.body
     body_len = len(body.encode("utf-8"))
     if body_len > BODY_REJECT_BYTES:
@@ -233,7 +326,7 @@ def validate_update(
             f"body large: {body_len} bytes > {BODY_WARN_BYTES}; "
             "consider splitting (design §3.11)")
 
-    secrets = scan_secrets(body)
+    secrets = scan_secrets(_scan_text(parsed))
     for s in secrets:
         res.warnings.append(f"potential secret detected: {s}")
 

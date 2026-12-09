@@ -7,8 +7,7 @@ interface, so it works unchanged against LocalFS or SQLite.
 """
 from __future__ import annotations
 
-import itertools
-import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from .config import Config
@@ -18,7 +17,7 @@ from .store.diff import unified_diff
 from .store.merge import compute_merge_candidates
 from .store.skill import (
     ParsedSkill, split_markdown, build_canonical, compute_sha256,
-    validate_slug, validate_create, validate_update,
+    validate_slug, validate_create, validate_update, extract_depends_on,
 )
 
 ACTION_CREATE = "create"
@@ -28,7 +27,11 @@ ACTION_DELETE = "delete"
 ACTION_MOVE = "move"
 ACTION_RESTORE = "restore"
 
-_id_counter = itertools.count(1)
+
+# Metadata size gate (boxer #2/#3): reason / notes / session are caller-controlled
+# and, unlike the skill body (capped at 50 KB in store/skill.py), were unbounded.
+# The audit trail is never pruned, so an uncapped field is a disk-exhaustion DoS.
+META_MAX_BYTES = 2 * 1024
 
 
 def utcnow() -> datetime:
@@ -40,17 +43,24 @@ def iso(dt: datetime) -> str:
 
 
 def new_proposal_id(now: datetime) -> str:
+    """Process-unique proposal id (review T-4).
+
+    A ``uuid4`` suffix is appended to the timestamp so two processes/containers
+    creating a proposal within the same second still get distinct ids (the old
+    module-global ``itertools.count`` collided across processes in center mode).
+    """
     stamp = now.astimezone(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    n = next(_id_counter)
-    return f"prop-{stamp}-{n:06x}"
+    return f"prop-{stamp}-{uuid.uuid4().hex[:12]}"
 
 
 def validation_assessment(warnings: list[str]) -> dict:
-    """Pre-apply validation-gate assessment for an update proposal (FR-007 / FR-016).
+    """Pre-apply validation-gate assessment for a create/update proposal (FR-007 / FR-016).
 
     ``validated`` is False whenever there are outstanding warnings (e.g. secrets),
     surfacing the proposal as *unvalidated* for the user before they consent — the
-    gate never applies a flagged proposal silently.
+    gate never applies a flagged proposal silently. Returned by ``propose`` for
+    both create and update (boxer #4: it was previously computed only for update
+    and, worse, never included in the propose result at all).
     """
     return {
         "validated": not warnings,
@@ -78,6 +88,24 @@ class SkillsService:
         if scope == "project" and not self.config.project_enabled:
             raise ServiceError("SCOPE_DISABLED",
                                "project scope disabled (set MCP_SKILLS_PROJECT)")
+
+    def _enforce_meta(self, **fields: str | None) -> None:
+        """Boxer #2/#3: bound caller-controlled metadata (reason/notes/session).
+
+        The skill *body* is size-gated in ``store/skill.py``; the audit/runs
+        metadata was not, and the audit trail is never pruned, so an uncapped
+        field is a disk-exhaustion DoS. Reject oversized values up front.
+        """
+        for name, value in fields.items():
+            if not value:
+                continue
+            if not isinstance(value, str):
+                raise ServiceError("VALIDATION_ERROR", f"{name} must be a string")
+            n = len(value.encode("utf-8"))
+            if n > META_MAX_BYTES:
+                raise ServiceError(
+                    "VALIDATION_ERROR",
+                    f"{name} too large: {n} bytes > {META_MAX_BYTES}")
 
     def _active_count(self, scope: str) -> int:
         return self.backend.count_active(scope)
@@ -144,15 +172,18 @@ class SkillsService:
 
     # --- single-skill reads --------------------------------------------
     def _read_skill(self, scope: str, name: str) -> str | None:
+        self._require_scope(scope)
         row = self.backend.get_skill(scope, name)
         return row.content if row else None
 
     def _history(self, scope: str, name: str) -> list[dict] | None:
+        self._require_scope(scope)
         if self.backend.get_skill(scope, name) is None:
             return None
         return self.backend.get_history(scope, name)
 
     def _version(self, scope: str, name: str, version: int) -> str | None:
+        self._require_scope(scope)
         if self.backend.get_skill(scope, name) is None:
             return None
         return self.backend.get_version(scope, name, version)
@@ -207,8 +238,10 @@ class SkillsService:
                 content: str | None = None, reason: str | None = None,
                 target_version: int | None = None,
                 target_scope: str | None = None,
-                session: str | None = None) -> dict:
+                session: str | None = None,
+                force: bool = False) -> dict:
         self._require_scope(scope)
+        self._enforce_meta(reason=reason, session=session)
         if not reason:
             raise ServiceError("VALIDATION_ERROR", "reason is required")
         now = utcnow()
@@ -251,7 +284,8 @@ class SkillsService:
                                           reason, target_version, session)
         if action == ACTION_DELETE:
             return self._propose_delete(pid, now, expires, scope, skill_id,
-                                        reason, session)
+                                        reason, session,
+                                        force=force)
         if action == ACTION_MOVE:
             return self._propose_move(pid, now, expires, scope, skill_id,
                                       target_scope, reason, session)
@@ -306,27 +340,38 @@ class SkillsService:
                 mw.append(f"相似既有 skill（{mc.relation}）: {mc.name} ({mc.scope}) — {mc.suggestion}")
         res = validate_create(slug=skill_id, scope=scope, parsed=parsed,
                               merge_warnings=mw)
+        if not res.ok:
+            raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
+        depends_on = None
+        if "depends_on" in parsed.frontmatter:
+            depends_on = extract_depends_on(parsed)
         canonical = build_canonical(scope=scope, version=1, created=iso(now),
                                     updated=iso(now),
                                     name=str(parsed.frontmatter.get("name", skill_id)),
                                     description=str(parsed.frontmatter.get("description", "")),
                                     tags=list(parsed.frontmatter.get("tags") or []),
-                                    body=parsed.body)
+                                    body=parsed.body,
+                                    depends_on=depends_on)
         warnings = list(res.warnings)
         proposal = self._write_proposal(
             pid=pid, now=now, expires=expires, action=ACTION_CREATE, scope=scope,
             skill_id=skill_id, reason=reason, session=session,
             base_sha=compute_sha256(""), content_sha=compute_sha256(canonical),
-            content=canonical, diff=unified_diff("", canonical), warnings=warnings)
+            content=canonical, diff=unified_diff("", canonical), warnings=warnings,
+            extra={"validation": validation_assessment(warnings)})
         return self._propose_result(proposal, merge_candidates)
 
     def _canonical_from_agent(self, parsed: ParsedSkill, *, scope, version,
                               created, updated) -> str:
         fm = parsed.frontmatter
+        depends_on = None
+        if "depends_on" in fm:
+            depends_on = extract_depends_on(parsed)
         return build_canonical(
             scope=scope, version=version, created=created, updated=updated,
             name=str(fm.get("name", "")), description=str(fm.get("description", "")),
-            tags=list(fm.get("tags") or []), body=parsed.body)
+            tags=list(fm.get("tags") or []), body=parsed.body,
+            depends_on=depends_on)
 
     def _current_canonical(self, scope, skill_id) -> str:
         row = self.backend.get_skill(scope, skill_id)
@@ -344,6 +389,8 @@ class SkillsService:
         parsed = split_markdown(content)
         if action == ACTION_UPDATE:
             res = validate_update(slug=skill_id, parsed=parsed)
+            if not res.ok:
+                raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
             # NO_CHANGE: the agent-owned content is identical to what is stored
             # (server-owned version/created/updated normalized away) — write
             # nothing and surface the contract error (contracts/mcp-tools.md).
@@ -408,8 +455,35 @@ class SkillsService:
             content=canonical, diff=unified_diff(current, canonical), warnings=[])
         return self._propose_result(proposal, [])
 
-    def _propose_delete(self, pid, now, expires, scope, skill_id, reason, session):
+    def _propose_delete(self, pid, now, expires, scope, skill_id, reason, session,
+                        force=False):
         current = self._current_canonical(scope, skill_id)
+        dependents = self._dependents_of(scope, skill_id)
+        if not force and dependents:
+            raise ServiceError(
+                "DEPENDENCY_REQUIRED",
+                f"skill {skill_id!r} is required by skill(s) "
+                f"{', '.join(dependents)}; a skill must not be deleted while "
+                f"other skills depend on it. The MCP must remind the user not "
+                f"to delete it; to proceed, first update the dependent skill(s) "
+                f"to remove the dependency, or pass force: true to force the "
+                f"delete (the MCP will then also propose updates for the "
+                f"dependent skill(s)).")
+        # When the user insists (force), every dependent gets an update
+        # proposal removing only the target from its depends_on; compute
+        # them before writing the delete proposal so a failure leaves no
+        # half-created proposal set.
+        update_proposals: list[dict] = []
+        if force and dependents:
+            for dep_id in dependents:
+                upid = new_proposal_id(now)
+                uexpires = now + timedelta(hours=self.config.proposal_ttl_hours)
+                upd_reason = (f"remove dependency on {skill_id} "
+                              f"(forced delete of {skill_id})")
+                upd = self._propose_dependent_update(
+                    upid, now, uexpires, scope, dep_id, skill_id,
+                    upd_reason, session)
+                update_proposals.append(upd)
         stamp = now.astimezone(timezone.utc).strftime("%Y%m%d-%H%M%S")
         key = f"{skill_id}__{stamp}"
         proposal = self._write_proposal(
@@ -418,7 +492,83 @@ class SkillsService:
             base_sha=compute_sha256(current), content_sha="", content=None,
             diff=unified_diff(current, ""), warnings=[],
             extra={"_archive_key": key})
-        return self._propose_result(proposal, [])
+        result = self._propose_result(proposal, [])
+        if update_proposals:
+            result["dependent_updates"] = [
+                self._proposal_summary(u) for u in update_proposals]
+        return result
+
+    def _dependents_of(self, scope: str, target_id: str) -> list[str]:
+        """Active skills in ``scope`` whose ``depends_on`` contains ``target_id``."""
+        out = []
+        for sid in self.backend.list_skill_ids(scope):
+            row = self.backend.get_skill(scope, sid)
+            if row is None:
+                continue
+            try:
+                parsed = split_markdown(row.content)
+                deps = extract_depends_on(parsed)
+            except ValueError:
+                # Corrupt stored frontmatter: ignore the skill defensively.
+                continue
+            if target_id in deps:
+                out.append(sid)
+        return out
+
+    def _propose_dependent_update(self, pid, now, expires, scope, skill_id,
+                                   removed_id, reason, session) -> dict:
+        """Create an update proposal for ``skill_id`` that removes
+        ``removed_id`` from its ``depends_on`` (other dependencies kept)."""
+        row = self.backend.get_skill(scope, skill_id)
+        if row is None:
+            raise ServiceError("SKILL_NOT_FOUND", f"{scope}/{skill_id} not found")
+        current = row.content
+        parsed = split_markdown(current)
+        deps = extract_depends_on(parsed)
+        if removed_id not in deps:
+            raise ServiceError(
+                "VALIDATION_ERROR",
+                f"skill {skill_id!r} does not depend on {removed_id!r}")
+        new_deps = [d for d in deps if d != removed_id]
+        fm = dict(parsed.frontmatter)
+        if new_deps:
+            fm["depends_on"] = new_deps
+        else:
+            fm.pop("depends_on", None)
+        new_parsed = ParsedSkill(frontmatter=fm, body=parsed.body)
+        res = validate_update(slug=skill_id, parsed=new_parsed)
+        if not res.ok:
+            raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
+        cur_version = int(parsed.frontmatter.get("version", 0) or 0)
+        canonical = build_canonical(
+            scope=scope, version=cur_version + 1,
+            created=str(parsed.frontmatter.get("created") or iso(now)),
+            updated=iso(now),
+            name=str(fm.get("name", skill_id)),
+            description=str(fm.get("description", "")),
+            tags=list(fm.get("tags") or []),
+            body=new_parsed.body,
+            depends_on=new_deps if new_deps else None)
+        return self._write_proposal(
+            pid=pid, now=now, expires=expires, action=ACTION_UPDATE,
+            scope=scope, skill_id=skill_id, reason=reason, session=session,
+            base_sha=compute_sha256(current), content_sha=compute_sha256(canonical),
+            content=canonical, diff=unified_diff(current, canonical),
+            warnings=list(res.warnings))
+
+    def _proposal_summary(self, proposal: dict) -> dict:
+        return {
+            "proposal_id": proposal["id"],
+            "uri": f"skills://proposal/{proposal['id']}",
+            "action": proposal["action"],
+            "scope": proposal["scope"],
+            "skill_id": proposal["skill_id"],
+            "reason": proposal["reason"],
+            "diff": proposal["diff"],
+            "base_sha256": proposal["base_sha256"],
+            "content_sha256": proposal["content_sha256"],
+            "expires_at": proposal["expires"],
+        }
 
     def _propose_move(self, pid, now, expires, scope, skill_id, target_scope,
                       reason, session):
@@ -476,6 +626,7 @@ class SkillsService:
             "uri": f"skills://proposal/{proposal['id']}",
             "diff": proposal["diff"],
             "warnings": proposal["warnings"],
+            "validation": proposal.get("validation"),
             "merge_candidates": [
                 {"scope": m.scope, "name": m.name, "relation": m.relation,
                  "evidence": m.evidence, "suggestion": m.suggestion}
@@ -487,6 +638,7 @@ class SkillsService:
 
     # --- apply ----------------------------------------------------------
     def apply(self, proposal_id: str, session: str | None = None) -> dict:
+        self._enforce_meta(session=session)
         proposal = self.backend.get_proposal(proposal_id)
         if proposal is None:
             raise ServiceError("PROPOSAL_NOT_FOUND", f"proposal {proposal_id!r}")
@@ -502,17 +654,24 @@ class SkillsService:
                                f"proposal is {proposal['status']}")
         scope = proposal["scope"]
         skill_id = proposal["skill_id"]
-        action = proposal["action"]
 
         with self.backend.scope_write_lock(scope):
             with self.backend.skill_write_lock(scope, skill_id):
-                invalidated = self._invalidate_siblings(proposal_id, scope, skill_id)
-                result = self._do_apply(proposal, now, session, invalidated)
-                # data-model.md state machine: apply -> applied. Mark this
-                # proposal terminal and record when it was applied (previously
-                # left as "pending", which also broke proposal GC).
-                self.backend.set_proposal_status(
-                    proposal_id, "applied", applied_at=now.isoformat())
+                # One DB transaction for the whole apply (T-1 / T-7): sqlite
+                # runs put_skill + append_history + append_audit in a single
+                # BEGIN IMMEDIATE block, so concurrent writers serialize and the
+                # audit can never be left missing when a later step fails. The
+                # default backend is a no-op here — local already serializes via
+                # the per-skill flock above and writes each file atomically.
+                with self.backend.transaction():
+                    invalidated = self._invalidate_siblings(
+                        proposal_id, scope, skill_id)
+                    result = self._do_apply(proposal, now, session, invalidated)
+                    # data-model.md state machine: apply -> applied. Mark this
+                    # proposal terminal and record when it was applied
+                    # (previously left as "pending", which also broke proposal GC).
+                    self.backend.set_proposal_status(
+                        proposal_id, "applied", applied_at=now.isoformat())
             self._regenerate_index(scope)
         self._gc_best_effort()
         # FR-020: which resources changed so the client can invalidate caches.
@@ -681,6 +840,7 @@ class SkillsService:
             now = iso(utcnow())
             self.backend.gc_expired_proposals(self.config.proposal_keep_days, now)
             self.backend.gc_expired_archives(self.config.archive_keep_days, now)
+            self.backend.gc_expired_audit(self.config.audit_keep_days, now)
         except Exception:
             pass  # best effort; must not fail the main operation
 
@@ -699,6 +859,7 @@ class SkillsService:
     # --- discard / list / runs -----------------------------------------
     def discard(self, proposal_id: str, reason: str | None = None,
                 session: str | None = None) -> dict:
+        self._enforce_meta(reason=reason, session=session)
         proposal = self.backend.get_proposal(proposal_id)
         if proposal is None:
             raise ServiceError("PROPOSAL_NOT_FOUND", f"proposal {proposal_id!r}")
@@ -746,11 +907,13 @@ class SkillsService:
     def record_skill_run(self, scope: str, skill_id: str, outcome: str,
                          notes: str | None = None,
                          session: str | None = None) -> dict:
+        self._require_scope(scope)
+        self._enforce_meta(notes=notes, session=session)
         if self.backend.get_skill(scope, skill_id) is None:
             raise ServiceError("SKILL_NOT_FOUND", f"{scope}/{skill_id} not found")
         if outcome not in ("success", "failure", "partial"):
             raise ServiceError("VALIDATION_ERROR",
-                               f"outcome must be success|failure|partial")
+                               "outcome must be success|failure|partial")
         self.backend.append_run(scope, skill_id, {
             "ts": iso(utcnow()), "outcome": outcome, "notes": notes or "",
             "session": session or "",

@@ -14,14 +14,27 @@ from typing import Literal
 Scope = Literal["global", "project"]
 
 
-def _get_int(name: str, default: int) -> int:
+def _get_int(name: str, default: int, lo: int | None = None,
+             hi: int | None = None) -> int:
+    """Parse an env int, falling back to ``default`` on garbage.
+
+    Clamps to ``[lo, hi]`` when given (design §8 / review T-12). ``0`` is a
+    meaningful sentinel for the *limit* knobs (``0 = unlimited``); ``lo`` is
+    used to reject the negative values that would otherwise disable pruning,
+    bypass the capacity cap, or expire proposals instantly.
+    """
     raw = os.environ.get(name)
     if raw is None or raw.strip() == "":
         return default
     try:
-        return int(raw)
+        value = int(raw)
     except ValueError:
         return default
+    if lo is not None and value < lo:
+        value = lo
+    if hi is not None and value > hi:
+        value = hi
+    return value
 
 
 def _get_str(name: str, default: str | None) -> str | None:
@@ -41,6 +54,7 @@ class Config:
     history_limit: int
     proposal_ttl_hours: int
     proposal_keep_days: int
+    audit_keep_days: int
     runs_limit: int
     max_skills_per_scope: int       # 0 = unlimited
     stale_days: int
@@ -90,13 +104,14 @@ def load_config() -> Config:
         project=project,
         data=data_path,
         project_slug=_get_str("MCP_SKILLS_PROJECT_SLUG", None),
-        history_limit=_get_int("MCP_SKILLS_HISTORY_LIMIT", 10),
-        proposal_ttl_hours=_get_int("MCP_SKILLS_PROPOSAL_TTL_HOURS", 24),
-        proposal_keep_days=_get_int("MCP_SKILLS_PROPOSAL_KEEP_DAYS", 14),
-        runs_limit=_get_int("MCP_SKILLS_RUNS_LIMIT", 200),
-        max_skills_per_scope=_get_int("MCP_SKILLS_MAX_SKILLS_PER_SCOPE", 50),
-        stale_days=_get_int("MCP_SKILLS_STALE_DAYS", 90),
-        archive_keep_days=_get_int("MCP_SKILLS_ARCHIVE_KEEP_DAYS", 180),
-        http_port=_get_int("MCP_SKILLS_HTTP_PORT", 9527),
+        history_limit=_get_int("MCP_SKILLS_HISTORY_LIMIT", 10, lo=0),
+        proposal_ttl_hours=_get_int("MCP_SKILLS_PROPOSAL_TTL_HOURS", 24, lo=1),
+        proposal_keep_days=_get_int("MCP_SKILLS_PROPOSAL_KEEP_DAYS", 14, lo=0),
+        audit_keep_days=_get_int("MCP_SKILLS_AUDIT_KEEP_DAYS", 30, lo=0),
+        runs_limit=_get_int("MCP_SKILLS_RUNS_LIMIT", 200, lo=0),
+        max_skills_per_scope=_get_int("MCP_SKILLS_MAX_SKILLS_PER_SCOPE", 50, lo=0),
+        stale_days=_get_int("MCP_SKILLS_STALE_DAYS", 90, lo=0),
+        archive_keep_days=_get_int("MCP_SKILLS_ARCHIVE_KEEP_DAYS", 180, lo=0),
+        http_port=_get_int("MCP_SKILLS_HTTP_PORT", 9527, lo=1, hi=65535),
         http_token=_get_str("MCP_SKILLS_HTTP_TOKEN", None),
     )

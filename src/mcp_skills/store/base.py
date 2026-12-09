@@ -8,6 +8,7 @@ service layer in ``server.py`` is backend-agnostic. Domain objects are keyed by
 from __future__ import annotations
 
 import abc
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Iterator, Literal
 
@@ -177,11 +178,35 @@ class StoreBackend(abc.ABC):
     def gc_expired_archives(self, keep_days: int, now_iso: str) -> int:
         ...
 
+    @abc.abstractmethod
+    def gc_expired_audit(self, keep_days: int, now_iso: str) -> int:
+        """Prune audit records older than ``keep_days`` (0 = keep forever)."""
+        ...
+
     # --- locking --------------------------------------------------------
+    @contextmanager
     def skill_write_lock(self, scope: str, skill_id: str) -> Iterator[None]:
-        """Serialise read-validate-write for a single skill."""
+        """Serialise read-validate-write for a single skill.
+
+        The default is a no-op; concrete backends that need real serialisation
+        (local via flock, sqlite via ``BEGIN IMMEDIATE``) override this.
+        """
         yield None
 
+    @contextmanager
     def scope_write_lock(self, scope: str) -> Iterator[None]:
-        """Serialise scope-level writes (index rewrite + audit append)."""
+        """Serialise scope-level writes (index rewrite + audit append).
+
+        The default is a no-op; see :meth:`skill_write_lock`.
+        """
+        yield None
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """One atomic transaction spanning a whole ``apply`` (T-1 / T-7).
+
+        The default is a no-op: concrete backends that commit per call (sqlite)
+        override this to run the entire apply in a single transaction, while
+        backends that already serialise + write atomically (local) need none.
+        """
         yield None

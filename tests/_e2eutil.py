@@ -85,6 +85,10 @@ async def http_server(tmp, monkeypatch, *, token=None):
     env = store_env(tmp)
     if token is not None:
         env["MCP_SKILLS_HTTP_TOKEN"] = token
+    else:
+        # These tests exercise the transport, not the auth gate; the secure
+        # default (web.build_app) requires a token, so opt in explicitly here.
+        env["MCP_SKILLS_ALLOW_NO_AUTH"] = "1"
     for key, value in env.items():
         monkeypatch.setenv(key, value)
 

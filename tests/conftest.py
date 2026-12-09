@@ -59,3 +59,10 @@ def backend(request, tmp_path_factory, monkeypatch):
                 conn.close()
             except Exception:
                 pass
+
+
+@pytest.fixture(params=["local", "sqlite"], ids=["local-backend", "sqlite-backend"])
+def service(backend):
+    """Convenience: just the ``SkillsService`` from the dual-backend ``backend``
+    fixture (many tests only need the service, not config or kind)."""
+    return backend[1]
