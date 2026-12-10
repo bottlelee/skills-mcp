@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from difflib import SequenceMatcher
 
-from .skill import ParsedSkill, split_markdown
+from .skill import ParsedSkill
 
 # --- thresholds (review C2: pinned by fixtures) ---------------------------
 REL_DUP_MIN = 0.75     # combined score >= this -> duplicate

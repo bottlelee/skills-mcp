@@ -114,6 +114,22 @@ def _fmt_tags(tags: list[str]) -> str:
     return ", ".join(tags) if tags else "-"
 
 
+def _cell(value) -> str:
+    """Escape a value for a single markdown table cell (T-8).
+
+    Neutralise the pipe that would open a new column and the newline(s) that
+    would inject an extra row — a malicious ``tags`` entry like
+    ``x\n| INJECTION | row |`` must stay inside its own cell.
+    """
+    return (
+        str(value)
+        .replace("|", "\\|")
+        .replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
+
+
 def generate_index(
     *,
     config,
@@ -158,12 +174,14 @@ def generate_index(
         lines.append("| skill | description | ver | tags | runs ok/total | updated | read |")
         lines.append("|---|---|---|---|---|---|---|")
         for s in skills:
-            desc = (s.get("description") or "").replace("|", "\\|")
-            tags = _fmt_tags(s.get("tags") or [])
+            name = _cell(s.get("name", ""))
+            desc = _cell(s.get("description") or "")
+            tags = _cell(_fmt_tags(s.get("tags") or []))
+            uri = _cell(f"skills://skill/{scope}/{s.get('name', '')}")
             lines.append(
-                f"| {s['name']} | {desc} | {s['version']} | {tags} | "
-                f"{_stats_cell(s['stats'])} | {s['updated']} | "
-                f"skills://skill/{scope}/{s['name']} |"
+                f"| {name} | {desc} | {_cell(s['version'])} | {tags} | "
+                f"{_cell(_stats_cell(s['stats']))} | {_cell(s['updated'])} | "
+                f"{uri} |"
             )
 
     if cap > 0:
@@ -174,18 +192,28 @@ def generate_index(
         ]
         if pressure:
             lines.append("")
-            lines.append("## cap pressure（≥90% cap — 僅證據，淘汰一律兩段式審批）")
+            lines.append("## cap pressure（僅當任一 enabled scope ≥90% cap 時出現，§3.10）")
             seen: set[str] = set()
             for scope in pressure:
+                count = len(scopes.get(scope, []))
+                lines.append(
+                    f"- {scope} {count}/{cap} (≥90%) "
+                    "— eviction candidates（僅證據，淘汰一律兩段式審批）:")
                 for c in eviction_candidates(scope, scopes.get(scope, []),
                                              stale_days, now):
                     if c.name in seen:
                         continue
                     seen.add(c.name)
                     r = c.runs
+                    ok = r.get("success", 0) or 0
+                    total = r.get("total", 0) or 0
+                    if c.signal == "stale":
+                        tail = f"last_run {_cell(c.last_run or '')}"
+                    else:
+                        tail = f"created {_cell(c.created)}"
                     lines.append(
-                        f"- `{c.name}` — {c.signal} · runs {r.get('total',0)}/"
-                        f"{r.get('total',0)} · created {c.created}"
+                        f"  - `{_cell(c.name)}` — {c.signal} · "
+                        f"runs {ok}/{total} · {tail}"
                     )
 
     if pending_proposals:
@@ -193,9 +221,10 @@ def generate_index(
         lines.append(f"## pending proposals ({len(pending_proposals)})")
         for p in pending_proposals:
             lines.append(
-                f"- {p['id']}: {p.get('action','?')} {p.get('skill_id','?')} "
-                f"({p.get('scope','?')}) — {p.get('reason','')} · "
-                f"expires {p.get('expires','')}"
+                f"- {_cell(p['id'])}: {_cell(p.get('action','?'))} "
+                f"{_cell(p.get('skill_id','?'))} ({_cell(p.get('scope','?'))}) "
+                f"— {_cell(p.get('reason',''))} · "
+                f"expires {_cell(p.get('expires',''))}"
             )
 
     return "\n".join(lines) + "\n"

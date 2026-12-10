@@ -61,6 +61,21 @@ def _fail(code: str, message: str) -> CallToolResult:
     )
 
 
+def _md_cell(value) -> str:
+    """Escape a value for one markdown table cell (same rules as the index).
+
+    A ``|`` would open a new column and a newline would inject an extra row;
+    stored skill data (reason, session, …) is caller-controlled.
+    """
+    return (
+        str(value)
+        .replace("|", "\\|")
+        .replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
+
+
 def _wrap(fn):
     """Wrap a service fn so ServiceError -> JSON + isError, else JSON + ok."""
     def wrapper(*args, **kwargs):
@@ -210,9 +225,12 @@ def build_server(config: Config | None = None) -> FastMCP:
         lines = ["| version | ts | action | reason | source | session |",
                  "|---|---|---|---|---|---|"]
         for h in rows:
-            lines.append(f"| {h['version']} | {h.get('ts','')} | {h.get('action','')} "
-                         f"| {str(h.get('reason','')).replace('|','\\|')} | "
-                         f"{h.get('source','')} | {h.get('session','')} |")
+            lines.append(
+                f"| {_md_cell(h['version'])} | {_md_cell(h.get('ts',''))} "
+                f"| {_md_cell(h.get('action',''))} "
+                f"| {_md_cell(h.get('reason',''))} | "
+                f"{_md_cell(h.get('source',''))} | {_md_cell(h.get('session',''))} |"
+            )
         return "\n".join(lines)
 
     @server.resource("skills://skill/{scope}/{name}/version/{version}",
