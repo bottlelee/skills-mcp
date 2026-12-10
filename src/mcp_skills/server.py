@@ -29,6 +29,8 @@ INSTRUCTIONS = """本服務是 agent 的可復用技能（SOP）庫，分兩個 
 
 **附件腳本（數據處理類 skill）**：腳本與 SOP 同版本、內嵌於正文 `## 附件腳本` 節；run-specific 輸入走 argv、中段腳本只認 `$WORKDIR`；腳本同 SOP 走兩段式 propose/apply + 密鑰掃描、server 不代執行。
 
+**依賴（skill 依賴）**：skill 可用 frontmatter `depends_on: [id, …]` 宣告需要其他 skill。刪除仍被依賴的 skill 時（`propose(action=delete)`），MCP 會以 `DEPENDENCY_REQUIRED` 提醒用戶不刪除（列出依賴者）；用戶強制時（`force: true`），MCP 會一併為每個依賴該 skill 的 skill 產生「移除該依賴」的 update proposal（兩段式，需用戶同意）。
+
 **寫入（強制流程）**
 - create / update / rollback / delete / move 一律：`propose_skill_change` → 把 diff 完整展示給用戶 → 同意 → `apply_skill_change`。
 - 未經用戶同意不得 apply；不得繞過 propose 直接修改 skills 目錄。
@@ -235,11 +237,13 @@ def build_server(config: Config | None = None) -> FastMCP:
                     "tags": (list[str] | None, None)})
     _register_tool(server, "propose_skill_change", service.propose,
                    "提議一次寫入（create/update/rollback/delete/move/restore）。校驗 + 容量檢查 + 生成 diff/hash，不寫入任何文件。"
-                   "必須先把 diff 完整展示給用戶取得同意後才 apply。",
+                   "必須先把 diff 完整展示給用戶取得同意後才 apply。force（僅 delete 生效）：強制刪除仍被依賴的其他 skill 阻擋時，"
+                   "回傳 delete proposal 並為每個依賴該 skill 的 skill 產生移除該依賴的 update proposal。",
                    {"action": (str, ...), "scope": (str, ...),
                     "skill_id": (str | None, None), "content": (str | None, None),
                     "reason": (str, ...), "target_version": (int | None, None),
-                    "target_scope": (str | None, None), "session": (str | None, None)})
+                    "target_scope": (str | None, None), "session": (str | None, None),
+                    "force": (bool | None, False)})
     _register_write_tool(server, "apply_skill_change", service.apply,
                    "僅在用戶已看到 diff 並明確同意後調用；PROPOSAL_STALE 時向用戶說明並重新 propose。",
                    {"proposal_id": (str, ...), "session": (str | None, None)})

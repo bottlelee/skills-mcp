@@ -44,6 +44,20 @@ A proposal carries a TTL (default 24h). If the skill changes after a proposal is
 stale proposal fails to apply with `PROPOSAL_STALE`. Applying one pending proposal for a skill
 invalidates the others for that skill.
 
+## Skill dependencies (delete guard)
+
+A skill may declare dependencies on other skills via the agent-owned frontmatter key
+`depends_on` (a list of skill ids). Dependencies are **scope-local**.
+
+- Proposing `delete` for a skill that another active skill in the same scope depends on
+  fails with `DEPENDENCY_REQUIRED` and a reminder listing the dependents; no delete
+  proposal is created (the MCP reminds the user not to delete it).
+- If the user insists, call `propose_skill_change` with `force: true`: the delete
+  proposal is created as usual, and for every dependent an update proposal is created
+  whose content removes only the target from that dependent's `depends_on` (other
+  dependencies are preserved). All proposals are ordinary two-phase proposals the
+  user reviews and applies.
+
 ## What the server exposes
 
 **Resources (read-only, `text/markdown`)**
@@ -62,7 +76,7 @@ invalidates the others for that skill.
 | Tool | Kind | Notes |
 |---|---|---|
 | `search_skills(query?, scope?, tags?)` | read | Case-insensitive substring over name+description+tags; exact multi-value tag filter; all-empty returns the full scope set. |
-| `propose_skill_change(action, scope, skill_id?, content?, reason, target_version?, target_scope?, session?)` | write | Validate + unified diff + hashes; writes nothing. |
+| `propose_skill_change(action, scope, skill_id?, content?, reason, target_version?, target_scope?, session?, force?)` | write | Validate + unified diff + hashes; writes nothing. `force` (delete only) forces the delete of a skill that other skills depend on; the response then also carries `dependent_updates` (one update proposal per dependent, removing only the target from its `depends_on`). |
 | `apply_skill_change(proposal_id, session?)` | write (gated) | Apply **only** after the user has seen the diff and consented. |
 | `discard_proposal(proposal_id, reason?, session?)` | write | Reject a proposal → `discarded`. |
 | `list_proposals(scope?)` | read | Pending / terminal proposals (no full diff). |

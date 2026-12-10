@@ -1,21 +1,3 @@
-<!--
-SYNC IMPACT REPORT (temporary scratch for human review — REMOVE BEFORE COMMIT)
------------------------------------------------------------------------------
-Project: mcp-skills (reusable skills / SOP library exposed as an MCP server;
-         stdio + SSE + Streamable HTTP)
-Version change: placeholder scaffold → 1.0.0
-Bump type: MAJOR — first ratified constitution; prior file was an unresolved
-           template with no real content, so there is no prior number to compare.
-Principles added: I. Container-First Test Gate, II. Two-Phase Write Approval,
-           III. Append-Only/Atomic/Pure-Text Storage, IV. Responsibility
-           Boundary, V. Capacity Governance.
-Sections added: Security & Validation Constraints; Development Workflow & Quality Gates.
-Sections removed: none (template example comments stripped).
-Deferred / TODO:
-  - RATIFICATION_DATE: filled with today (2026-11-29); prior scaffold had no date.
-  - No unexplained bracket tokens remain; every placeholder resolved.
--->
-
 # mcp-skills Constitution
 
 ## Core Principles
@@ -34,6 +16,17 @@ The SERVER owns hard constraints, storage, verification, exposure (resources), c
 
 ### V. Capacity Governance (caps + manual eviction)
 Each scope has an active-skill cap (default 50, `MCP_SKILLS_MAX_SKILLS_PER_SCOPE`; `0` = unlimited), enforced in layers at both `propose` and `apply` with a `CAP_REACHED` error. The server computes quality evidence (`never_run` > `stale` > `failing`), surfaced in `CAP_REACHED` bodies and in the index `## cap pressure` section at ≥90% of cap — evidence, not verdict. Eviction is ALWAYS manual: `propose(action=delete)` → show the full diff → user consent → `apply` (archive, restorable). On cap, prefer merging into an existing skill (`merge_candidates`) before creating a new one.
+
+### VI. Dependency-Aware Deletion
+
+A skill id that is required by another active skill in the same scope must not be
+deleted: proposing a `delete` for such an id fails with `DEPENDENCY_REQUIRED`
+(the MCP reminds the user not to delete it) unless the user explicitly forces it
+(`force: true`). In the forced case the server still never writes anything on its
+own: it creates the delete proposal plus, for every dependent, an update proposal
+whose content removes only the target from that dependent's `depends_on`.
+Dependencies are declared via the agent-owned frontmatter key `depends_on` (a list
+of skill ids) and are scope-local.
 
 ## Security & Validation Constraints
 
@@ -60,4 +53,4 @@ Each scope has an active-skill cap (default 50, `MCP_SKILLS_MAX_SKILLS_PER_SCOPE
 - **Versioning** (semver): MAJOR = backward-incompatible governance or principle removals/redefinitions; MINOR = a new principle/section or materially expanded guidance; PATCH = clarifications, wording, and typo fixes.
 - **Compliance review**: every write and every new skill must verify compliance with these principles; the two-phase audit chain (permanently retained proposal `reason` + `diff`) enables user spot-checks, and every `apply` / `discard` / `prune` operation is fully recorded in `audit.jsonl`.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 1.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-08
