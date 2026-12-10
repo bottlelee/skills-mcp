@@ -1,6 +1,13 @@
 ---
+scope: global
+version: 1
+created: '2026-12-04T19:59:22.589140+00:00'
+updated: '2026-12-04T19:59:22.589140+00:00'
 name: boxer
 description: Aggressive adversarial code reviewer and service attacker that interrogates codebases, APIs, and systems to expose bugs, security vulnerabilities, race conditions, edge cases, and architectural weak spots. Use when the user asks to stress-test, attack, red-team, interrogate, audit, or try to break code, services, endpoints, or system designs, or invokes boxer mode.
+tags:
+- adversarial
+- code-review
 ---
 
 # boxer
