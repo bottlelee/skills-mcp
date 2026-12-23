@@ -1,13 +1,14 @@
 ---
 scope: global
 version: 1
-created: '2026-12-05T04:20:25.092326+00:00'
-updated: '2026-12-05T04:20:25.092326+00:00'
+created: '2026-12-23T19:17:30.686039+00:00'
+updated: '2026-12-23T19:17:30.686039+00:00'
 name: speckit-git-validate
 description: Validate current branch follows feature branch naming conventions
 tags:
 - speckit
 ---
+
 
 
 

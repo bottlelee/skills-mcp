@@ -1,14 +1,15 @@
 ---
 scope: global
 version: 1
-created: '2026-12-05T04:20:25.084315+00:00'
-updated: '2026-12-05T04:20:25.084315+00:00'
+created: '2026-12-23T19:17:30.636200+00:00'
+updated: '2026-12-23T19:17:30.636200+00:00'
 name: speckit-git-feature
 description: Create a feature branch with sequential or timestamp numbering
 tags:
 - speckit
 - rel:speckit-specify
 ---
+
 
 
 

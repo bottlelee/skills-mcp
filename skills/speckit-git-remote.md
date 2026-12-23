@@ -1,13 +1,14 @@
 ---
 scope: global
 version: 1
-created: '2026-12-05T04:20:25.089338+00:00'
-updated: '2026-12-05T04:20:25.089338+00:00'
+created: '2026-12-23T19:17:30.668339+00:00'
+updated: '2026-12-23T19:17:30.668339+00:00'
 name: speckit-git-remote
 description: Detect Git remote URL for GitHub integration
 tags:
 - speckit
 ---
+
 
 
 
