@@ -2,8 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: boxer-check-specify-round2（r005 dispatch 中）
+- current_stage: triage-round2（boxer r2 gate FAIL → 裁決中）
 - rounds: {specify: 2, boxer-check-specify: 2, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## Gate 記錄（續）
+- boxer-check-specify r2 (r005): **FAIL**。closure：H1/H2( mandate)/M1/M2(mandate)/M3/M4/MO2 CLOSED；M5 PARTIAL（逃生門被原樣抄入無測試）；MO1 NOT FIXED→誤修升級為虛假交叉引用（traceability F2 列声称 SC-001 covers scenario 5，實際 SC-001 錨定 findings 9 triggers 不含 disappearance）。新 findings：R2-H1（FR-023 grandfathering 三項義務零驗收覆蓋——回歸可全綠過門）、R2-M1（FR-002 重算未綁定 FR-001 fail-closed→silent-skip 半 reopening）、R2-M2（FR-001「或顯式文件化排除」選択支＝合規掏空通道；provenance：triage r1 mandate 自帶文字，自我修正旗標）、R2-M3（FR-023 "by any path" 被 restore 入庫縫证伪＋post-restore grandfathering 両難；UV3 escalation）。Observations O1–O4、UV-a~d（UV-c＝既存 restore placeholder-diff vs Principle II，boxer 提請裁決是否入本批）。Strike 建議：MO1=2；R2-H1/R2-M3 根因 matching 交 triage。→ speckit-triage r006。
 
 ## Gate 記錄（續）
 - specify r2 (r004): ✅ commit `7f5514f` — triage 8 項修訂全落地（FR-023 grandfathering L206–208、SC-002 L244、FR-010 L178、FR-002 L166+SC3 mid-flight variant、FR-007 deviation L172、IPv6/A7/SC-008 L199/L276/L250、FR-001 fail-closed L164 + FR-013 L187、MO-1/MO2 traceability+code family）；自檢 grep 無殘留舊措辭、編號無断層。演繹 4 條已記錄（FR-023 位置/SC3 附掛式/digest 句入正文/Q1 台賬對齊）。
