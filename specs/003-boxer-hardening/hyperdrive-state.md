@@ -1,0 +1,25 @@
+# Hyperdrive State — 003-boxer-hardening
+
+- mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
+- branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
+- current_stage: boxer-check-specify（r002 running）
+- rounds: {specify: 1, boxer-check-specify: 1, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## 阶段日志
+- specify ✅ r001 commit f31bddd（spec.md + checklists/requirements.md + boxer-findings.md 纳入）；OQ-001~004 已记 open-questions.jsonl，ON 模式全部采纳建议项★A。
+- ⚠️ 焦点移交 boxer-check-specify：OQ-001 strict-reject 与 specs/002-delete-dependency/spec.md L67（dangling allowed at create time）契约冲突——需裁决 spec 是否要迁移/兼容条款，以及 update 路径对存量 dangling-dep skill 的影响。
+
+## precheck（carry-over，本 session 已执行）
+✅ git=true；✅ README.md+AGENTS.md 存在；✅ .specify 结构完备（mtime ⚠️>15d 已由 commit 33b5a85 Spec Kit 1.4.4→1.5.2 升级解除）；✅ constitution.md 非空含 Core Principles。
+证据：本 session precheck subagent ses_d5b4b7f51ffeHRFOP9C6OffVEn 报告 + record_skill_run(success)。不重复 dispatch。
+
+## 需求源
+specs/003-boxer-hardening/boxer-findings.md（F1–F9，PoC /tmp/opencode/boxer-poc.py）；用户指令「HYPERDRIVE ON fix all your findings」。
+
+## HYPERDRIVE-ON 自动采纳记录（详见 open-questions.jsonl）
+- F4 remediation：代码对齐 constitution（audit/proposal keep_days 默认 0），不改 constitution 文本。
+- F8 remediation：最小一致范围（默认 bind 127.0.0.1 + docs 明示限制），per-proposal apply token 不入本批。
+
+## 台账
+- runs.jsonl：每次 dispatch 前 append running 骨架，完成后回填 ended_at/status/tokens（append-only）。
+- open-questions.jsonl：任何 OQ 立即记录，prompt_fix_candidate 必填；ON 模式 resolution.by=hyperdrive-auto。
