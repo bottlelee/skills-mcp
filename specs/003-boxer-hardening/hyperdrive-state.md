@@ -2,8 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: triage（boxer-check-specify gate FAIL → 裁決回退中）
-- rounds: {specify: 1, boxer-check-specify: 1, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: specify-round2（triage 裁決 rework:specify，revise subagent dispatch 中）
+- rounds: {specify: 2, boxer-check-specify: 1, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## Gate 記錄（續）
+- triage (r003): verdict=**rework:specify round2**。7/7 findings 必修@specify-r2（H1/H2/M1–M5，boxer remediation 文字直接採納）、MO-1/MO-2 吸收進 r2、6 項記錄不阻塞路由 plan/implement（NFR-002 coverage 矩陣、restore 入庫縫、IPv6 CI、cap×size 負載）。dismissed=0。指紋台賬 `triage-log.md` 初始化：13 個正規化指纹，全部 strike=1，無三振。UV-2 已由 triage 源碼取證解決（現行 delete apply 零 companion 檢查）。OQ-001 裁決回填 → OQ-005。
 
 ## Gate 記錄
 - boxer-check-specify (r002): **FAIL** — 2 HIGH（SC-002×FR-003 驗收矛盾；strict-reject 反轉 002 L67 缺遷移/兼容/update-path 條款）+ 5 MEDIUM（FR-010 cap 口徑/companion-set 原子性、FR-002 companion exist 語義懸空、F4 opt-in deviation 未誠實宣告、F8 ::1/upgrade note 缺失、FR-001 in-lock recomputation 有損解析）。覆蓋矩陣：F1–F9 零遺漏、範圍無溢出。裁決意見：補 FR-023（文字已給）+ SC-002 修辭修訂；MEDIUM#4/#7 建議本批收編。→ 送 speckit-triage。
