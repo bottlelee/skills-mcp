@@ -5,5 +5,5 @@
   "here": true,
   "integration": "opencode",
   "script": "py",
-  "speckit_version": "1.4.4.dev0"
+  "speckit_version": "1.5.2.dev0"
 }
