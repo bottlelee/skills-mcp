@@ -2,8 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: specify-round2（triage 裁決 rework:specify，revise subagent dispatch 中）
-- rounds: {specify: 2, boxer-check-specify: 1, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: boxer-check-specify-round2（r005 dispatch 中）
+- rounds: {specify: 2, boxer-check-specify: 2, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## Gate 記錄（續）
+- specify r2 (r004): ✅ commit `7f5514f` — triage 8 項修訂全落地（FR-023 grandfathering L206–208、SC-002 L244、FR-010 L178、FR-002 L166+SC3 mid-flight variant、FR-007 deviation L172、IPv6/A7/SC-008 L199/L276/L250、FR-001 fail-closed L164 + FR-013 L187、MO-1/MO2 traceability+code family）；自檢 grep 無殘留舊措辭、編號無断層。演繹 4 條已記錄（FR-023 位置/SC3 附掛式/digest 句入正文/Q1 台賬對齊）。
 
 ## Gate 記錄（續）
 - triage (r003): verdict=**rework:specify round2**。7/7 findings 必修@specify-r2（H1/H2/M1–M5，boxer remediation 文字直接採納）、MO-1/MO-2 吸收進 r2、6 項記錄不阻塞路由 plan/implement（NFR-002 coverage 矩陣、restore 入庫縫、IPv6 CI、cap×size 負載）。dismissed=0。指紋台賬 `triage-log.md` 初始化：13 個正規化指纹，全部 strike=1，無三振。UV-2 已由 triage 源碼取證解決（現行 delete apply 零 companion 檢查）。OQ-001 裁決回填 → OQ-005。
