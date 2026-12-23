@@ -37,8 +37,8 @@
 
 # 审计覆盘
 
-- orchestrator 需要记录 spcify/plan/tasks/implement 过程的每一个 subagent 的开始和结束时间，对应的工作内容锚点,消耗的 tokens 数量，
-- orchestrator 需要记录每个 open question 的起因，作为 prompt 优化的参考。你设计一个文件名和内容格式。
+- speckit-hyperdrive 需要记录 spcify/plan/tasks/implement 过程的每一个 subagent 的开始和结束时间，对应的工作内容锚点,消耗的 tokens 数量，
+- speckit-hyperdrive 需要记录每个 open question 的起因，作为 prompt 优化的参考。你设计一个文件名和内容格式。
 - 新增一个 `speckit-summary`, 用于整个 feature 完成后，做覆盘审计。主要目标是如何优化提示词来减少 OQ 的产生，评估 tasks 执行效率，plan 的设计准确度等，要形成有参考价值的内容。你设计一个文件名和内容格式。
 - 如果有接入 `ontology-mcp`, 将覆盘报告中有助于提升 agent 效率和准确率的内容，推送到 ontology.
 
