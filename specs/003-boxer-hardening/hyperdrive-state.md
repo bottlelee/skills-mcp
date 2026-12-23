@@ -2,8 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: boxer-check-specify（r002 running）
+- current_stage: triage（boxer-check-specify gate FAIL → 裁決回退中）
 - rounds: {specify: 1, boxer-check-specify: 1, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## Gate 記錄
+- boxer-check-specify (r002): **FAIL** — 2 HIGH（SC-002×FR-003 驗收矛盾；strict-reject 反轉 002 L67 缺遷移/兼容/update-path 條款）+ 5 MEDIUM（FR-010 cap 口徑/companion-set 原子性、FR-002 companion exist 語義懸空、F4 opt-in deviation 未誠實宣告、F8 ::1/upgrade note 缺失、FR-001 in-lock recomputation 有損解析）。覆蓋矩陣：F1–F9 零遺漏、範圍無溢出。裁決意見：補 FR-023（文字已給）+ SC-002 修辭修訂；MEDIUM#4/#7 建議本批收編。→ 送 speckit-triage。
 
 ## 阶段日志
 - specify ✅ r001 commit f31bddd（spec.md + checklists/requirements.md + boxer-findings.md 纳入）；OQ-001~004 已记 open-questions.jsonl，ON 模式全部采纳建议项★A。
