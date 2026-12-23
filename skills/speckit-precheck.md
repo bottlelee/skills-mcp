@@ -1,0 +1,41 @@
+---
+scope: global
+version: 1
+created: '2026-12-23T10:31:14.490627+00:00'
+updated: '2026-12-23T10:31:14.490627+00:00'
+name: speckit-precheck
+description: Spec Kit 工作流啟動前的前置檢查——git 管理、README.md/AGENTS.md、Spec Kit 初始化（含 .specify 超 15 天未更新時引導版本升級）、constitution.md 完備；任何一項不成立則載入並執行對應修復。供 speckit-hyperdrive 或用戶單點調用。
+tags:
+- speckit
+- precheck
+---
+
+
+## 適用場景
+
+- Spec Kit feature 啟動前的第一步（作為 `speckit-hyperdrive` 的前置 sub-skill 被 dispatch）。
+- 用戶要求檢查倉庫是否 Ready for Spec Kit。
+
+## 前置條件
+
+- 目標倉庫路徑可讀寫；四項檢查相互獨立，逐項完成後匯總。
+
+## 步驟
+
+1. **git 管理**：`git rev-parse --is-inside-work-tree` 非 true → 引導用戶執行 git init（必要時補初始 commit），複查通過才繼續。完成判據：命令輸出 true。
+2. **文檔錨點**：根目錄存在 README.md 與 AGENTS.md；缺哪個就告知用戶將創建空文件、內容在後續流程回填（implement 收尾階段填充），經用戶確認後立即 `touch`。完成判據：兩文件均存在（可為空）。
+3. **Spec Kit 初始化**：`.specify/` 存在且含 templates/、scripts/、memory/；缺失 → 引導用戶按 https://speckit.org/ 官方方式初始化後複查。另計算 `.specify` 內文件最新 mtime，距今 >15 天 → 提示用戶可做版本升級（僅引導，不阻塞）。完成判據：結構完備且升級提示已送達或記錄用戶推遲。
+4. **constitution**：`.specify/memory/constitution.md` 存在且非空；缺失 → dispatch subagent 執行 `speckit-constitution` 產出後複查。完成判據：文件存在且含 Core Principles 節。
+
+## 輸出
+
+逐項 ✅/⚠️/❌ 清單報告。全部 ✅（或用戶明確推遲 ⚠️ 項）→ 向調用方回報「precheck 通過」；任何 ❌ 未解除 → 調用方不得進入 specify 階段。
+
+## 常見陷阱 / 例外處理
+
+- mtime 在 branch 切換後可能失真：取 `.specify` 內文件最新 mtime，不以目錄本身為準。
+- 用戶拒絕初始化或 constitution：記錄推遲項、交還控制權，不反覆催促。
+
+## 禁止事項
+
+- 不做 git push / remote 操作及任何破壞性命令；初始化只建本地倉庫與空文件。
