@@ -2,10 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **tasks ✅ produced（66a2673，T001–T062）** → boxer-check-tasks-round1（r017 dispatch 中）
+- current_stage: **tasks gate ❌ FAIL（2 MEDIUM，修复面极窄）** → triage-round6（r018 dispatch 中）
 - rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 1, boxer-check-tasks: 1, implement: 0, boxer-accept: 0}
 
 ## Gate 記錄（續）
+- boxer-check-tasks r1 (r017): **FAIL**——2×MEDIUM：**F1**（T037/T032 并发/故障注入验收无 efficacy 判定标准→vacuous-green：零注入下「KeyError 不再現」平凡成立、race leg 是 D-01 atomicity 唯一实证却可调度运气过；remediation＝in-test contention-occurrence assertion＋anti-skip＋T025 State-A 扩展 clause）、**F2**（T058 removal-probe evidence block 可 hand-wave：瞬时 mutation restore 后零 trace→「實跑一輪」事后不可证伪；remediation＝diff+pytest failure 摘录+git status 三件 artifact＋re-executable reviewer contract）。承载对賬 C-0~C-12/U/P 全完整零降级零虚锚（SC-001 trigger map 9/9 正文核過）；~25 源码锚点抽查全中 zero anchor rot；M5/MO1/UV3 tasks 层零复活。Observations×4、unverified×4 recorded → triage r6。
 - tasks r1 (r016): ✅ commit `66a2673`——tasks.md 616 行 T001–T062；C-0~C-12＋U-items＋MO3×5 全承载；Coverage Ledger A–D 双向对賬零缺口；OQ-011（footprint 口徑★自動採納）；halt/候選項皆無、演繹 5條 tasks 層裁量。编排器独立核對：62 checkbox ✓、OQ JSONL 11 行 valid、禁改檔案零觸碰。
 - triage r5 (r015): verdict=**proceed → tasks，NO THREE-STRIKE**。FP-P1~P8 **封账 CLOSED@plan-r2-gate**（implement 期再報→strike=2）。R2-L1＝新指紋 FP-R2L1 strike=1（text scoping vs lock-discipline 相異縫）、R2-L2＝FP-R2L2 strike=1（upstream-owner＝r4 ledger text，revise 奉命逐字无错）；两条均路由 RQ quick touch-up@plan pre-dispatch。**Tasks dispatch 输入冻结版 v2.0**（A 处置表＋B r4 delta U-1/2/4+P-A~F＋C deliverables C-0~C-12＋Coverage reconciliation duty）入台账。append-only 139+/0− PREFIX md5 同。
 - RQ micro-pass (orchestrator 执行): RQ-1 lifecycle §5 L47 追加 FR-009 marking qualification；RQ-2a/b 去 `\"` 伪影 ×3——验收全过（grep 零命中、三檔各 1+/1−）→ commit `eb237f0`。
