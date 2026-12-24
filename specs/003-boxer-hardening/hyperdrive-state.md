@@ -2,10 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **specify gate ✅ CLOSED（boxer r3 PASS）** → triage-r3 轻量登録（r009）→ plan
-- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: **specify gate ✅ CLOSED → triage r3 ✅ proceed** → plan-round1（r010 dispatch 中）
+- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 1, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
 
 ## Gate 記錄（續）
+- triage r3 (r009): verdict=**proceed → plan，NO THREE-STRIKE**。F-R3-01＝新指紋 strike=1（Target 與 M5/UV3 不相交；end-state 異——掃描側吞 vs ingestion 側丢宣告；boxer non-blocking 判定維持）＋family flag「fail-silent on corrupted input」立帳（R3-F01 再報→strike=2）。F-R3-02/03 O-class no-fp → #13/#14 plan-stage polish。**Frozen register v1.0（15 項）**為 plan dispatch 注入輸入。append-only PREFIX-OK（cmp -n 29364；73+/0−）。
 - specify r3 (r007): ✅ commit `0a55ea3`（僅 spec.md，21+/14−）。triage 七項必修全落地：FR-001 無条件 fail-closed+SC-011、FR-002 identical-semantics 綁定句（同輪）、restore apply-time refusal@FR-013 option(i)+SC-014（A6「digest presence 无关」洗白路徑封死）、FR-023 驗收閉環 US1-s6+SC-012（可紅性條款）、MO1 收口＝撤回 L223 虛声称→SC-013 錨定 disappearance refusal、O1/O2a/O3a absorbs（proposal-status vocabulary：代碼核実 pending/applied/discarded/invalidated/expired，pruned=event）、UV-c display out-of-scope honest note。演繹 5 條已記錄（含反向抓出 FR-010×US4S2 既有矛盾做最小修訂）。
 - ⚠️ boxer r3 复烧重點＝strike=2 三指紋收口自證是否成立（M5/MO1/UV3 再報任一即三振→停請用戶）。
 - boxer-check-specify r3 (r008): ✅ **gate PASS**。**strike=2 三指紋全 CLOSED、無 recurrence → 不觸發三振**：M5＝FR-001 L164 無条件 fail-closed+grep 零残留+SC-011；MO1＝L225 虛声称撤回+SC-013 編號錨定+可紅性條款；UV3＝FR-013 L188 option(i) 逐字+A6 洗白路徑三重钉死（L94/L188/L258）+absolutism L210 明文覆盖 restore seam。R2-H1→SC-012 CLOSED、R2-M1→FR-002 L165 綁定句 character-level 逐字 CLOSED；O1/O2a/O3a 如實落地。攻撃過但守住：B.1 可紅性條款無 text-level 走私縫（removal-probe 可抓 vacuous pass）、B.2 zero-write refusal 在現有代碼形状内可实作、B.3 vocabulary 与全 src/ status literal 四方精确一致、B.7 r3 diff 零 drift。新 LOW×3：F-R3-01（restore ingestion silent-drop unparseable depends_on；local L469–474 defensive code 即誘餌；depend-on-unseen 可達性；boxer 指紋建議＝**新指紋候選、明確不判 recurrence**，matching 裁決權在 ledger）、F-R3-02（surface 措辭三处不一致 polish）、F-R3-03（out-of-scope note 未点名 NFR-003 cross-ref）。→ triage r3 轻量登録裁決後进 plan。

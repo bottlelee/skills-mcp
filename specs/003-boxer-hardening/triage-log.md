@@ -123,3 +123,76 @@
 | UV-O2b | plan | FR-023 byte-identical 比較語義钉死為 entry 級（representation-change 走私攻击已由 boxer 評估：entry 級守得住；list-serialization 級＝usability bug） |
 | MO3/UV-1・UV5・H1 附帶・定名類 | （r1 register 不变，維持 plan/tasks/implement 路由） | NFR-002 guard 矩陣、F3 cap×size sanity、legacy 測試反轉理由列舉、A9 定名类——無變化；R2-M3/MO2/R2-H1 新錯誤碼一律併入既有「plan 定名」行 |
 | UV4 | implement | （不变）SC-008 雙棧容器實測 |
+
+## Round: boxer-check-specify r3 → triage（2026-12-24，round 3 轻量登録裁決 — gate PASS 後）
+
+> 取證基點（全部實讀複核，spec.md @ HEAD `0a55ea3`、src/ working tree clean）：
+> local.py `restore_skill` L469–474 實證——`depends_on = None; if "depends_on" in fm: try: extract_depends_on(parsed) except ValueError: depends_on = None`，archive depends_on 解析失敗時全部宣告邊無聲丟棄後經 build_canonical 寫入 active store；sqlite.py `restore_skill` L452 raw-copy `row["content"]` 零 parse → 両 backend diverge 屬實；
+> FR-013（L188）僅覆蓋「declares a same-scope id that does not exist」之 apply-time refusal，對「声明本身破損、提不出 id」零字；SC-014（L258）同為 existence-only 錨定；Key Entities Declared dependency（L237）於 restore ingestion parse-failure 沉默——boxer F-R3-01 spec-gap 描述與 HEAD 文本吻合；
+> `parse_depends_on_value`（store/skill.py L144–167）對非 list／非 str entry／invalid slug 均 raise ValueError → propose 路徑（FR-003 同一函數族驗證）確實難以注入破損值，殘餘入口＝legacy/corrupted archive——與 boxer depend-on-unseen 可達性評估一致；
+> surface 措辭三變體確認：US1-s6 L28 "the index or list-skills surface is queried" × FR-023 L210 "at least one machine-readable surface (named at plan stage)" × Key Entities L237 "surfaced for operator repair in index/list output"；
+> L271 out-of-scope note 僅引 Principle II's "show the FULL diff to the user"、未点名 NFR-003；NFR-003（L216）自身帶 (Principles II/IV) 引用鏈可達、substance 俱在——與 boxer F-R3-03 描述一致；
+> status vocabulary ledger 獨立 grep 複核：src/ 全量 status literal 僅 {pending, applied, discarded, invalidated, expired}，無第六狀態字串（pruned=event 非 stored status）——Key Entities L236 定義句與代碼四方一致屬實。
+
+### 指紋方案增補與 matching 裁決（r3；上文歷史表不改寫，本節為準）
+
+| ID | 指紋描述符（正規化 Target＋根因） | r3 matching 裁決 |
+|----|-----------------------------------|------------------|
+| R3-F01 | `spec.md#FR-013 × src/mcp_skills/store/local.py::restore_skill(extract_depends_on-silent-drop)` — **unparseable-dependency silent-drop at restore ingestion**：archive depends_on 結構性破損 → local 提取失敗 silently 重寫為無依賴、宣告邊蒸發＋両 backend parity break；FR-013/SC-014 對「提不出 id」子路徑零覆蓋 | **新指紋，strike=1；非 M5/UV3 recurrence**（boxer 明確建議新指紋候選、matching 裁決權在 ledger——獨立核對後採納其結論但理由自證如下）。①vs **M5**：Target 不相交——M5＝`service.py::_dependents_of` 刪除側 dependents 掃描器吞 unparseable skill（end-state＝undercounted dependent set → delete 放行，dangling 逃逸）；R3-F01＝restore ingestion 寫入側在驗證面前丟棄破損声明（end-state＝宣告邊消失、歷史引用丢失），非同一掃描路徑亦非同一 end state；且 M5 r2 recurrence 的性質是 FR-001 mandate **自身條款**的選択支逃生門，R3-F01 不是該條款逃逸而是相異函數＋相異入庫子路徑的覆蓋零字。M5 收口文字（FR-001 L164 無条件 fail-closed＋SC-011）已逐字在 HEAD、boxer r3 grep 零残留——其閉環與本條互不遮蔽。②vs **UV3**：大縫同源（restore ingestion seam）但缺陷不同——UV3 exploit chain＝archive 携可提取之 dangling id [ghost] → restore 路徑零 validation → post-restore 洗白/軟死鎖；其收口＝FR-013 apply-time refusal **對可提取但未解析成功的 id**（L188 逐字＋A6 三重钉死 L94/L188/L258），boxer r3 判 CLOSED、ledger 核驗文本存在且語義完備。R3-F01 的 failure mode＝声明破損到 `extract_depends_on` raise → 邊**消失**而非 dangling **通過**——validation 縫已收口，ingestion-loss＋parity break 是未被任何既有指紋承載的獨立缺陷。若判 UV3 recurrence → strike=3 → 三振 halt，但該裁決將同時推翻 boxer r3 gate「UV3 CLOSED、無 recurrence」之 independently-verified 結論——無强理由（skill 判定標準），不推翻。③**Family flag（類 R2-H1 先例）**：R3-F01 與 M5/UV3/MO1 屬同一系統性失敗家族＝「protection-relevant seams 上對 untrusted/corrupted input fail-silent」。本指紋未來再報→strike=2；M5/UV3 核心 exploit（非本子路徑）任何再發→按系統性復發處理、升請用戶，不因 nominal strike 低而放行。 |
+| F-R3-02 | （不立指紋，O-class polish）surface 措辭三處不一致 | **absorb-note → plan-naming decision**（register #13）。非 security hole：FR-023 L210 為規範條款（MUST＋named-at-plan），SC-012 surface-count-agnostic 收口歧義方向；錯配在 implement 階段 loud failure。與 boxer「無指紋」判定一致。 |
+| F-R3-03 | （不立指紋，O-class one-liner）out-of-scope note 未点名 NFR-003 | **absorb-note → plan-stage pass**（register #14）。triage r2 UV-c 裁決原文要求「使 NFR-003『propose → full-diff shown → consent → apply』張力被誠實記錄」——L271 substance 已在、僅缺 "(NFR-003)" cross-ref；一行補完即閉環。與 boxer「無指紋 O-class one-liner absorb」一致。 |
+
+### r3 裁決行（append-only；closure 以新行記錄、不改寫 strike=2 歷史行）
+
+```
+日期        | stage                  | fingerprint      | verdict
+2026-12-24 | boxer-check-specify-r3 | R3-F01           | strike=1（新指紋，非 M5/UV3 recurrence——裁決理由見上表 matching 節）記錄不阻塞 route@plan→tasks — LOW/non-blocking 採信（獨立核驗無推翻强理由：殘餘入口僅 legacy/corrupted archive、新 propose 路徑經 FR-003 同源函數驗證難注入破損值）。Remediation production-ready（boxer 原文）入凍結 register #10/#11/#12：plan 階段先決 legacy-archive unparseable depends_on 可達性調查（grep 即決、定落地強度）＋tasks 直接落地 FR-013 fail-closed extension 句「If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well.」＋SC-014 unparseable-archive variant seed；implement 按 NFR-004 parity 收口（local silent-drop vs sqlite raw-copy diverge）。spec.md 本輪不改（gate 已 CLOSED、不 reopen）。
+2026-12-24 | boxer-check-specify-r3 | M5               | CLOSED@r3-gate — strike=2 history 保留、closure 不以新 occurrence 計數。FR-001 L164 無条件 fail-closed＋文檔義務附着＋SC-011（両路徑＋可紅性條款）逐字在 HEAD；boxer r3 grep 零選択支残留、獨立驗證成立。⚠ 該指紋未來再報＝strike 3 → 三振請示用戶。
+2026-12-24 | boxer-check-specify-r3 | MO1              | CLOSED@r3-gate — strike=2 history 保留。L223 虛声称已撤回、traceability F2 改指 SC-013（編號錨定 US1 scenario 5 disappearance refusal＋可紅性條款），boxer r3 character-level 複核成立。⚠ 同上警戒。
+2026-12-24 | boxer-check-specify-r3 | UV3              | CLOSED@r3-gate — strike=2 history 保留。FR-013 option(i) apply-time refusal 逐字落地＋A6「digest presence 无关」三重钉死（L94/L188/L258）＋FR-023 absolutism L210 明文覆盖 restore seam；boxer r3 判「validation 全無→已收口」成立。R3-F01 為獨立新指紋、不計入本條（matching 裁決見上表）。⚠ 核心 exploit（dangling-id laundering via restore）再報＝strike 3 → 三振請示用戶。
+2026-12-24 | boxer-check-specify-r3 | R2-H1            | CLOSED@r3-gate — SC-012 完整落地（両 backend preservation 序列＋propose-warning＋apply-exemption＋surface＋可紅性條款）；boxer r3 複核成立。downstream-of-H2「同類缺口再發按系統性復發升請用戶」旗標保留（R3-F01 family flag 相呼應）。
+2026-12-24 | boxer-check-specify-r3 | R2-M1            | CLOSED@r3-gate — FR-002 L165 identical-semantics 綁定句 character-level 逐字落地、與 FR-001 收口同輪不可拆約束已履行。
+2026-12-24 | boxer-check-specify-r3 | F-R3-02(no-fp)   | absorbed O-class → plan-naming decision absorb-note — US1-s6 L28／FR-023 L210／Key Entities L237 三變體；plan 為 machine-readable surface 定名時（register #4 同輪）把兩處非規範措辭對齊指向該 named surface。不入本輪 spec 修訂、不立指紋。
+2026-12-24 | boxer-check-specify-r3 | F-R3-03(no-fp)   | absorbed O-class one-liner → plan-stage pass — L271 out-of-scope note 補 "(NFR-003)" cross-ref，完成 r2 UV-c 裁決要求的 NFR-003 張力誠實記錄鏈。不立指紋。
+```
+
+### 本輪裁決匯總（r3）
+
+- **Action**: `proceed` → plan。boxer-check-specify round 3 verdict=PASS；三條 LOW findings 全數「記錄不阻塞／absorb」——無必修回退項、無 dismissed、**未觸發三振**。R2-H1/R2-M1 closure 確認、M5/MO1/UV3 strike=2 指紋 CLOSED@r3-gate。
+- **Strike 現況終態**（快照表；歷史行不改寫，本節為準）：
+
+| 指紋 | strike | 狀態 |
+|------|--------|------|
+| H1・H2(mandate)・M1–M4・MO2 | 各 1 | CLOSED（r2 gate 確認、specify gate closure；H2 downstream-of→R3-F01 family flag 保留） |
+| **M5** | **2（history）** | **CLOSED@r3-gate**。⚠ 再報＝strike 3 → 三振請示用戶 |
+| **MO1** | **2（history）** | **CLOSED@r3-gate**。⚠ 同上 |
+| **UV3** | **2（history）** | **CLOSED@r3-gate**（R3-F01 不計入）。⚠ 核心 exploit 再報＝strike 3 → 三振請示用戶 |
+| UV4・UV5 | 各 1 | route@implement／route@plan（凍結 register #8／#7） |
+| R2-H1・R2-M1 | 各 1 | CLOSED@r3-gate（downstream-of-H2 旗標保留） |
+| **R3-F01** | **1（new）** | stored/routed——記錄不阻塞 absorb→plan(#10/#11)+tasks(落地)；family flag 見上 |
+| F-R3-02／F-R3-03 | no-fp | absorbed → plan-stage pass polish (#13/#14) |
+
+- **三振確認行**：**NO THREE-STRIKE** —— 本輪無任何指紋達第三次出現；specify gate 維持 CLOSED、不 reopen、無需請示用戶（三振例外未觸發）。plan 階段照常推進。
+- **攻撃過但未成立（closure 註記——下輪勿重複烧）**：①可紅性條款空轉：boxer B.1 攻擊未抓到 text-level 走私縫；防 vacuous pass 的 removal-probe 已立 register #15（tasks deliverables）。②refusal-vs-partial-state：zero-write refusal 在現有代碼形状内可实作——local restore parse/validate 面（L439–480）先於 write（L482+）、sqlite 全 txn 原子；此前提已驗證、下輪免復查。③vocabulary 四方精确一致：{pending, applied, discarded, invalidated, expired}＋pruned=event，ledger grep src/ status literal 複核無第六狀態（見本節取證基點）。④r3 diff 零 drift：specify r3 commit `0a55ea3`（21+/14−）僅覆蓋 triage r2 七項必修、無範圍溢出。
+
+### Follow-up register — FROZEN v1.0（triage r3；本節為唯一注入版，取代 r1/r2 散頁 register——那些表為歷史記錄保留不改寫）
+
+> Orchestrator dispatch plan subagent 時以下列清單原文注入；每項 {owner}＋验收/觸發條件。R3-F01 remediation 文字為 binding directive（boxer 原文逐字），plan/tasks 不得改寫語義、僅可依 A9 定名 identifier。
+
+1. **UV-a** {owner: plan} — sqlite pending-cap count＋insert 是否同一 BEGIN IMMEDIATE 事務内；否→tasks 補 guard test（與 spec Edge Case L145 serialization-boundary 列舉配對）。驗收：plan 給出是/否結論，否則 tasks 出現配對 guard 項。
+2. **UV-b** {owner: plan} — `_invalidate_siblings` 對所有改 content apply 路徑触發性逐路徑核驗；FR-011 ordering fix MUST 保持「每次成功 apply 無条件觸發 sibling invalidation、與 applied-status 同批原子落地」不变量（seed evidence：現行 service.py apply() L667–668 每 action 无条件、先於 _do_apply）。驗收：plan 列舉全部路徑＋確認結論；確認前不得依賴 sibling-invalidation 堵 companion-liveness 縫。
+3. **UV-O2b** {owner: plan} — FR-023 byte-identical 比較語義钉死為 **entry 級**（representation-change 走私已由 boxer 評估：entry 級守得住；list-serialization 級＝usability bug 非 security hole）。驗收：plan 白紙黑字以 entry-level 為唯一比較口徑。
+4. **A9 定名類全集** {owner: plan} — pending-cap knob＋rejection error code（FR-010/A3）、apply-time/restore dependency-family error identifier（FR-004/FR-013——R2-M3/MO2/R3-F01 三條共用同一 identifier、不得分立）、expired-state representation（Key Entities vocabulary）、FR-023 grandfathering 之實作表徵——均為新 machine-matchable 契約，**僅定名不改行為條款**。驗收：plan 逐項給名＋標注 spec 條款出處。
+5. **MO3/UV-1** {owner: plan＋tasks} — NFR-002 七項 defenses（_safe_child、cell escaping、fail-closed auth constant-time、sqlite BEGIN IMMEDIATE/WAL、uuid4 proposal id、metadata 2KB caps、difflib shim）guard 覆蓋矩陣逐項核對；缺口→tasks 補 guard test 或降格 NFR-002 措辭（r1 seed evidence：僅 path-traversal 與 HTTP auth 有明確測試對應）。驗收：plan 產出矩陣表，缺口全數落 tasks。
+6. **H1 附帶** {owner: plan＋tasks} — encode superseded dangling-allowance 之 legacy 測試按名列舉（初查半徑 test_dependency_guard.py L133–148 cross-scope seed；unit/test_skill_dependencies.py 為 invalid-value 反例預期不受影響）入 SC-002 named-list；任何被修改之 legacy 測試在 tasks deliverables 列明反轉理由。驗收：SC-002 清單落地、反轉理由齊備。
+7. **UV5** {owner: plan} — F3 cap(500)×~100KB disk-bound 上界負載 sanity check（或 implement e2e 以縮小 cap 模擬溢出）。驗收：plan 給驗證方式或明確降格為 e2e scenario。
+8. **UV4** {owner: implement} — SC-008 IPv6 `::1` loopback＋雙棧容器實測於 Principle I container gate 内（make test）；發現 flaky 另行路由。驗收：gate all-green 含 ::1 trial（平台支持時）。
+9. **UV-c display 半** {owner: follow-up-batch} — restore propose placeholder-diff → full-diff-at-propose（F1–F9 外既存缺陷、spec L264/L271 out-of-scope note 已 honest-scoping；security 半已閉環＝R3-F01 收口前亦由 FR-013/SC-014 承載）。驗收：列入下一批 findings 收件清單即閉環。
+10. **R3-F01 remediation 落地** {owner: plan→tasks} — FR-013 dependency-check 段尾追加 fail-closed extension（boxer 原文逐字，binding）："If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well."；tasks 增 SC-014 variant seed：unparseable-depends_on archive → apply-time refusal、點名、zero writes、両 backend。spec.md 本輪不改——該句由 plan 轉化為 design decision＋tasks 測試承載。驗收：tasks 含條款落地項＋variant 測試項，implement 按 NFR-004 parity 交付。
+11. **Legacy-archive unparseable depends_on 可達性調查** {owner: plan} — 002-era ingest 路徑能否合法產生結構性破損 depends_on（非 list／含非 str entry／invalid slug——`parse_depends_on_value` raise 條件即判據；grep 一輪即決）。結論決定 #10 的落地強度（必修 vs 纵深防御）與 R3-F01 殘餘風險等級。驗收：plan 給可達/不可達結論＋對應處置。
+12. **sqlite restore parse-behavior parity** {owner: implement} — local L469–474 silent-drop vs sqlite L452 raw-copy 之 diverge；#10 落地後両 backend 對 unparseable-depends_on archive 必須 observable-identical（序列化邊界内 refusal、零寫入）——sqlite 侧 parse check 挂 service apply 路徑的実作細節由 implement 定。驗收：NFR-004 parity test 落地於 container gate。
+13. **F-R3-02 surface 措辭對齊** {owner: plan} — absorb-note 隨 #4 machine-readable surface 定名同一 pass：US1-s6 L28「the index or list-skills surface is queried」與 Key Entities L237「index/list output」兩處非規範措辭對齊指向 named surface（FR-023 L210 為規範基準、不改语义）。驗收：三處措辭指向同一 named surface。
+14. **F-R3-03 NFR-003 cross-ref** {owner: plan} — spec L271 out-of-scope note 於 Principle II 引用後補 "(NFR-003)" one-liner，完成 triage r2 UV-c 裁決要求的張力誠實記錄鏈。驗收：note 同時点名 Principle II 與 NFR-003。
+15. **Removal-probe** {owner: tasks} — SC-011/SC-012/SC-013/SC-014（＋#10 variant）可紅性條款之 mutation probe 列為 tasks deliverables：逐一移除 base exemption／warning obligation／surface obligation／FR-004 revalidation／FR-013 restore validation → 對應 seeded 測試必轉紅、gate 不得維持綠。驗收：probe 項入 tasks 並在 container gate 實跑一輪。
+
+> **Frozen 聲明**：本 register v1.0 為 triage r3 凍結版；plan subagent 完成後如需增補項，须经 orchestrator 標注「register amendment」並回流 ledger 記錄，不得 silent 擴充範圍（specify gate closure 前提之一＝範圍不再溢出）。
