@@ -20,6 +20,10 @@ from .store.skill import (
     validate_slug, validate_create, validate_update, extract_depends_on,
 )
 
+# A9 binding name — contracts/dependency-validation.md §6 (frozen #4/#13):
+# the named machine-readable repair surface on ``search_skills`` records.
+UNRESOLVED_LEGACY_FIELD = "unresolved_legacy_dependencies"
+
 ACTION_CREATE = "create"
 ACTION_UPDATE = "update"
 ACTION_ROLLBACK = "rollback"
@@ -202,6 +206,32 @@ class SkillsService:
             config=self.config, scopes=scopes,
             pending_proposals=pending, now_iso=iso(now))
 
+    def _unresolved_legacy_dependencies(self, scope: str) -> dict[str, list[str]]:
+        """FR-023 surface computation (contracts/dependency-validation.md §6).
+
+        Derived-on-read from parsed stored content — no new persisted state
+        (Constitution III safe; identical on both backends by construction per
+        NFR-004). Boundary pin (§6): extractable declared ids ONLY — a stored
+        skill failing the strict parse probe contributes NOTHING here (it is
+        named by delete-side fail-closed refusals, never surfaced as an edge).
+
+        Returns ``{skill_id: [unresolvable declared ids]}`` for skills whose
+        list is non-empty (the caller applies the conditional-presence rule)."""
+        out: dict[str, list[str]] = {}
+        for sid in self.backend.list_skill_ids(scope):
+            row = self.backend.get_skill(scope, sid)
+            if row is None:
+                continue
+            try:
+                deps = self._strict_deps(row.content)
+            except ValueError:
+                continue   # parse-failed ⇒ invisible to this surface (§6 pin)
+            unresolved = [d for d in deps
+                          if self.backend.get_skill(scope, d) is None]
+            if unresolved:
+                out[sid] = unresolved
+        return out
+
     def search_skills(self, query: str | None = None,
                       scope: str | None = None,
                       tags: list[str] | None = None) -> list[dict]:
@@ -212,6 +242,7 @@ class SkillsService:
             scopes = ["global"] + (["project"] if self.config.project_enabled else [])
         q = (query or "").lower()
         tagset = set(tags or [])
+        legacy_map = {sc: self._unresolved_legacy_dependencies(sc) for sc in scopes}
         results = []
         for sc in scopes:
             for s in self._summaries_for(sc):
@@ -222,7 +253,7 @@ class SkillsService:
                                     " ".join(s.get("tags", []))]).lower()
                     if q not in hay:
                         continue
-                results.append({
+                rec = {
                     "scope": sc, "name": s["name"],
                     "description": s["description"],
                     "version": s["version"],
@@ -230,8 +261,207 @@ class SkillsService:
                     "runs": s["stats"],
                     "updated": s["updated"],
                     "uri": f"skills://skill/{sc}/{s['name']}",
-                })
+                }
+                # FR-023 named surface: key present IFF non-empty (§6 presence
+                # rule — conditional keeps clean records lean).
+                unresolved = legacy_map[sc].get(s["name"])
+                if unresolved:
+                    rec[UNRESOLVED_LEGACY_FIELD] = unresolved
+                results.append(rec)
         return results
+
+    # --- dependency validation machinery (003 FR-001..FR-004/FR-023) -----
+    # Sole canonical口径 for exemption decisions: contracts/
+    # dependency-validation.md §2 — entry-level byte identity. NOT the
+    # comparison: whole-document bytes, serialized-list equality, or any
+    # fuzzy/case/whitespace normalization beyond YAML parse itself.
+
+    @staticmethod
+    def _strict_deps(content: str) -> list[str]:
+        """Strict ``depends_on`` extraction of one stored/proposed content blob.
+
+        Raises ``ValueError`` when the frontmatter block fails strict parsing or
+        the ``depends_on`` VALUE is structurally broken (the D-14 fail-closed
+        probe; note ``split_markdown`` degrades corrupt YAML / non-mapping fm to
+        ``{}`` SILENTLY — skill.py L96–103 — so a re-parse alone cannot be the
+        detection: an empty parse of content that visibly declares deps is a
+        failure too). Returns the parsed, deduped entry list (``[]`` when no
+        dependencies are declared by well-formed frontmatter).
+        """
+        text = content.lstrip("\ufeff") if isinstance(content, str) else ""
+        if not text.startswith("---"):
+            # No frontmatter block at all ⇒ nothing declared (well-formed
+            # absence): ``split_markdown`` returns fm={} for this shape too.
+            return []
+        nl = text.find("\n")
+        rest = text[nl + 1:] if nl != -1 else ""
+        end = rest.find("\n---")
+        if end == -1:
+            raise ValueError("frontmatter block is not closed (missing '---')")
+        fm_text = rest[:end]
+        try:
+            import yaml as _yaml
+            raw_fm = _yaml.safe_load(fm_text)
+        except Exception as e:  # noqa: BLE001 — any parse failure is corrupt
+            raise ValueError(f"frontmatter fails strict YAML parsing ({e})") \
+                from e
+        if not isinstance(raw_fm, dict):
+            raise ValueError(
+                "frontmatter is not a mapping (degrades to {} silently)")
+        parsed = split_markdown(content)   # same tolerant parse for the value
+        try:
+            deps = extract_depends_on(parsed)
+        except ValueError:
+            raise
+        if not deps and isinstance(raw_fm.get("depends_on"), str):
+            # The block-terminator search found a LATER '---' (e.g. an inline
+            # ``depends_on: ---`` line) so the tolerant parse saw truncated fm
+            # while the strict view shows a non-list declaration ⇒ structural.
+            raise ValueError(
+                "frontmatter 'depends_on' must be a list of skill ids")
+        return deps
+
+    def _parsed_base_deps(self, scope: str, skill_id: str):
+        """(deps_list | None) for the CURRENT stored base; ``None`` = strict
+        parse failed ⇒ exemption set empty (§2 fail-closed edge)."""
+        row = self.backend.get_skill(scope, skill_id)
+        if row is None:
+            return []
+        try:
+            deps = self._strict_deps(row.content)
+        except ValueError:
+            return None
+        text = row.content.lstrip("\ufeff")
+        if not text.startswith("---"):
+            return deps
+        nl = text.find("\n")
+        rest = text[nl + 1:] if nl != -1 else ""
+        end = rest.find("\n---")
+        raw_block = rest[:end] if end != -1 else ""
+        if not deps and "depends_on" in raw_block:
+            return None   # degraded parse of a declaring block ⇒ unparseable
+        return deps
+
+    def _unresolved_ids(self, scope: str, declared) -> list[str]:
+        """Declared ids that resolve to no existing active skill IN SCOPE."""
+        out = []
+        for dep in declared or []:
+            if self.backend.get_skill(scope, dep) is None and dep not in out:
+                out.append(dep)
+        return out
+
+    def _check_declared_deps(self, *, action: str, scope: str, skill_id: str,
+                             content: str) -> list[str]:
+        """C1/C2 existence rule (contracts/dependency-validation.md §1).
+
+        Every declared ``depends_on`` id must name an existing active skill in
+        the SAME scope, except entries exempt under §2 (exact-string presence
+        in the parsed stored base — legacy survivors may legitimately stay
+        unresolvable, FR-023). Returns the ids that are neither exempt NOR
+        resolvable. A fail-closed-unparseable base yields an empty exemption
+        set (§2 final sentence); an unparseable PROPOSAL raises ``ValueError``
+        so callers map it to their phase's pinned code family (propose ⇒
+        VALIDATION_ERROR / apply ⇒ DEPENDENCY_UNRESOLVED; rollback propose is
+        structural-only)."""
+        try:
+            declared = self._strict_deps(content)
+        except ValueError as e:
+            raise ValueError(
+                f"frontmatter 'depends_on' of proposed content for "
+                f"{action} {skill_id!r}: {e}") from e
+        base = self._parsed_base_deps(scope, skill_id) \
+            if action != ACTION_CREATE else []
+        exempt = set(base) if base is not None else set()
+        out = []
+        for d in declared:
+            if d in exempt:
+                continue
+            if self.backend.get_skill(scope, d) is None and d not in out:
+                out.append(d)
+        return out
+
+    def _apply_dep_revalidation(self, *, action: str, scope: str,
+                                skill_id: str, content: str) -> None:
+        """C2 apply-time revalidation inside the serialization boundary.
+
+        Missing id ⇒ ``DEPENDENCY_UNRESOLVED`` naming each unresolvable id
+        (error catalog §1.1 — single shared identifier); structural defects in
+        the PROPOSED content surface as the same dependency-family code here
+        (apply-side), while the rollback PROPose path keeps its pinned
+        VALIDATION_ERROR placement separately (§1.2 bullet 5). Zero writes:
+        callers invoke this before any put/history/audit mutation (§7).
+        """
+        try:
+            missing = self._check_declared_deps(
+                action=action, scope=scope, skill_id=skill_id, content=content)
+        except ValueError as e:
+            raise ServiceError("DEPENDENCY_UNRESOLVED", str(e)) from e
+        if missing:
+            raise ServiceError(
+                "DEPENDENCY_UNRESOLVED",
+                f"{action} of {scope}/{skill_id!r} declares depends_on id(s) "
+                f"that do not exist in scope {scope!r}: "
+                f"{', '.join(missing)}. Repair by updating the content to a "
+                f"resolvable dependency, or create the missing skill first.")
+
+    def _propose_dep_gate(self, *, action: str, scope: str, skill_id: str,
+                          content: str) -> list[str]:
+        """C1 propose-time existence validation (FR-003).
+
+        Offending ids ⇒ ``VALIDATION_ERROR`` listing them; nothing stored
+        (callers gate BEFORE ``_write_proposal``). Returns the surviving
+        legacy-preserved unresolved ids (warning obligation §3 item 2)."""
+        try:
+            declared = self._strict_deps(content)
+        except ValueError as e:
+            raise ServiceError("VALIDATION_ERROR", str(e)) from e
+        base = self._parsed_base_deps(scope, skill_id) \
+            if action != ACTION_CREATE else []
+        exempt = set(base) if base is not None else set()
+        offenders = [d for d in declared
+                     if d not in exempt
+                     and self.backend.get_skill(scope, d) is None]
+        if offenders:
+            raise ServiceError(
+                "VALIDATION_ERROR",
+                f"{action} declares depends_on id(s) that do not exist in "
+                f"scope {scope!r}: {', '.join(offenders)}. Every dependency "
+                f"must name an existing skill in the same scope; fix the "
+                f"depends_on list or create the missing skill first.")
+        # FR-023 warning obligation: EACH surviving legacy entry named.
+        preserved_legacy = [d for d in declared if d in exempt]
+        return self._unresolved_ids(scope, preserved_legacy)
+
+    def _legacy_warnings(self, scope: str, unresolved: list[str]) -> list[str]:
+        """Non-blocking warnings listing each unresolved legacy id (§3 item 2)."""
+        return [f"保留既有未解析依賴（legacy edge，不阻塞）：{dep} — "
+                f"{scope} 內不存在此 skill；建議後續更新時修復或移除該條目"
+                for dep in unresolved]
+
+    def _apply_dep_revalidation_rollback(self, *, scope: str, skill_id: str,
+                                         content: str) -> None:
+        """C2 apply-time revalidation on the rollback path (D-08).
+
+        Exemption base = entries present in the CURRENT stored base; an
+        unresolvable id ⇒ ``DEPENDENCY_UNRESOLVED`` carrying repair-path
+        guidance (update with repaired content, or recreate the target dep
+        skill — T012 acceptance wording)."""
+        try:
+            declared = self._strict_deps(content)
+        except ValueError as e:
+            raise ServiceError("DEPENDENCY_UNRESOLVED",
+                               f"rollback of {scope}/{skill_id!r}: {e}") from e
+        base = self._parsed_base_deps(scope, skill_id)
+        exempt = set(base) if base is not None else set()
+        missing = [d for d in declared if d not in exempt]
+        if missing:
+            raise ServiceError(
+                "DEPENDENCY_UNRESOLVED",
+                f"rollback of {scope}/{skill_id!r} re-ingests depends_on id(s) "
+                f"that do not exist in scope {scope!r}: {', '.join(missing)}. "
+                f"To repair: update the skill with repaired content (drop or "
+                f"fix the dependency), or recreate the missing target skill "
+                f"first.")
 
     # --- propose --------------------------------------------------------
     def propose(self, action: str, scope: str, skill_id: str | None = None,
@@ -343,6 +573,10 @@ class SkillsService:
         if not res.ok:
             raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
         depends_on = None
+        # FR-003 (C1): propose-time existence validation — every declared id
+        # must resolve in-scope or be §2-exempt; nothing stored on violation.
+        preserved_legacy = self._propose_dep_gate(
+            action=ACTION_CREATE, scope=scope, skill_id=skill_id, content=content)
         if "depends_on" in parsed.frontmatter:
             depends_on = extract_depends_on(parsed)
         canonical = build_canonical(scope=scope, version=1, created=iso(now),
@@ -353,6 +587,10 @@ class SkillsService:
                                     body=parsed.body,
                                     depends_on=depends_on)
         warnings = list(res.warnings)
+        # FR-023 §3 item 2: non-blocking warning listing EACH surviving legacy
+        # dangling edge preserved through the C1 exemption (shown with diff).
+        if preserved_legacy:
+            warnings.extend(self._legacy_warnings(scope, preserved_legacy))
         proposal = self._write_proposal(
             pid=pid, now=now, expires=expires, action=ACTION_CREATE, scope=scope,
             skill_id=skill_id, reason=reason, session=session,
@@ -403,11 +641,17 @@ class SkillsService:
                                    f"{action} proposed content identical to current")
         else:
             res = ParsedSkill(frontmatter={}, body="")  # unused
+        # FR-003 (C1): same propose-time existence gate for update — new
+        # dangling entries are refused even when legacy base edges survive.
+        preserved_legacy = self._propose_dep_gate(
+            action=action, scope=scope, skill_id=skill_id, content=content)
         canonical = self._canonical_from_agent(
             parsed, scope=scope, version=new_version,
             created=split_markdown(current).frontmatter.get("created", iso(now)),
             updated=iso(now))
         warnings = list(res.warnings)
+        if preserved_legacy:
+            warnings.extend(self._legacy_warnings(scope, preserved_legacy))
         # Pre-apply validation-gate assessment for update proposals (FR-007 /
         # FR-016): surfaced on the stored proposal so the user sees an
         # unvalidated flag (e.g. secrets) before they consent to apply. The
@@ -442,6 +686,21 @@ class SkillsService:
                                f"version {target_version} not found")
         # roll back = take target body, mint new version, server rewrites fm
         parsed = split_markdown(vrow)
+        # D-08 (catalog §1.2 bullet 5, pinned): structural parse of the archived
+        # version's ``depends_on`` at PROPOSE time — a defect is named as
+        # VALIDATION_ERROR here and NO proposal is stored; today's uncaught
+        # extract_depends_on raise escaping as INTERNAL_ERROR is gone. Only the
+        # STRUCTURAL family is gated here; existence resolves at apply (C2).
+        try:
+            self._strict_deps(vrow)
+        except ValueError as e:
+            raise ServiceError(
+                "VALIDATION_ERROR",
+                f"rollback target version {target_version} of "
+                f"{scope}/{skill_id!r} carries a structurally broken "
+                f"'depends_on' field ({e}); the archived content cannot be "
+                f"re-ingested. Repair the stored version content first.") \
+                from e
         cur_version = int(split_markdown(current).frontmatter.get("version", 0))
         new_version = cur_version + 1
         canonical = self._canonical_from_agent(
@@ -458,21 +717,32 @@ class SkillsService:
     def _propose_delete(self, pid, now, expires, scope, skill_id, reason, session,
                         force=False):
         current = self._current_canonical(scope, skill_id)
-        dependents = self._dependents_of(scope, skill_id)
-        if not force and dependents:
+        dependents, unparseable = self._dependents_blocking(scope, skill_id)
+        blockers = dependents + [s for s in unparseable if s not in dependents]
+        if not force and blockers:
             raise ServiceError(
                 "DEPENDENCY_REQUIRED",
                 f"skill {skill_id!r} is required by skill(s) "
-                f"{', '.join(dependents)}; a skill must not be deleted while "
+                f"{', '.join(blockers)}; a skill must not be deleted while "
                 f"other skills depend on it. The MCP must remind the user not "
                 f"to delete it; to proceed, first update the dependent skill(s) "
                 f"to remove the dependency, or pass force: true to force the "
                 f"delete (the MCP will then also propose updates for the "
                 f"dependent skill(s)).")
-        # When the user insists (force), every dependent gets an update
-        # proposal removing only the target from its depends_on; compute
-        # them before writing the delete proposal so a failure leaves no
-        # half-created proposal set.
+        # When the user insists (force), every PARSED dependent gets an update
+        # proposal removing only the target from its depends_on; compute them
+        # before writing the delete proposal so a failure leaves no
+        # half-created proposal set. Fail-closed candidates (§4) cannot be
+        # auto-repaired — force refuses while any remain, naming them: their
+        # true dependency sets are unknown (D-13 + FR-002 identical semantics).
+        if force and unparseable:
+            raise ServiceError(
+                "DEPENDENCY_REQUIRED",
+                f"skill {skill_id!r} cannot be force-deleted while in-scope "
+                f"stored skill(s) with unreadable content may depend on it: "
+                f"{', '.join(unparseable)}. Their frontmatter fails strict "
+                f"parsing, so their dependency declarations cannot be verified "
+                f"(fail-closed). Repair or remove those skill(s) first.")
         update_proposals: list[dict] = []
         if force and dependents:
             for dep_id in dependents:
@@ -486,12 +756,20 @@ class SkillsService:
                 update_proposals.append(upd)
         stamp = now.astimezone(timezone.utc).strftime("%Y%m%d-%H%M%S")
         key = f"{skill_id}__{stamp}"
+        # FR-002 marker persistence (data-model §1 rows): ``forced`` truthy only
+        # when this propose flow was forced; ``companion_proposal_ids`` links the
+        # companion set for apply-time coverage. Extras channel survives store
+        # round-trips on both backends without migration.
+        extra = {"_archive_key": key}
+        if force:
+            extra["forced"] = True
+            extra["companion_proposal_ids"] = [u["id"] for u in update_proposals]
         proposal = self._write_proposal(
             pid=pid, now=now, expires=expires, action=ACTION_DELETE, scope=scope,
             skill_id=skill_id, reason=reason, session=session,
             base_sha=compute_sha256(current), content_sha="", content=None,
             diff=unified_diff(current, ""), warnings=[],
-            extra={"_archive_key": key})
+            extra=extra)
         result = self._propose_result(proposal, [])
         if update_proposals:
             result["dependent_updates"] = [
@@ -499,7 +777,18 @@ class SkillsService:
         return result
 
     def _dependents_of(self, scope: str, target_id: str) -> list[str]:
-        """Active skills in ``scope`` whose ``depends_on`` contains ``target_id``."""
+        """Active skills in ``scope`` whose ``depends_on`` contains ``target_id``.
+
+        D-14 fail-closed probe (contracts/dependency-validation.md §4): a stored
+        skill whose content fails strict parsing — or whose ``depends_on``
+        extraction raises, OR which degrades to an empty parse while its raw
+        frontmatter block visibly declares dependencies (skill.py L96–103
+        silent degradation) — is treated as *potentially dependent* and NAMED in
+        the returned list (marked with a leading probe-failure convention the
+        callers turn into actionable refusals). Detection never relies on
+        exceptions alone. This module-level helper keeps its historical
+        tolerant semantics for read-side callers; delete-protection uses
+        :meth:`_dependent_scan` instead."""
         out = []
         for sid in self.backend.list_skill_ids(scope):
             row = self.backend.get_skill(scope, sid)
@@ -514,6 +803,31 @@ class SkillsService:
             if target_id in deps:
                 out.append(sid)
         return out
+
+    def _dependents_blocking(self, scope: str, target_id: str):
+        """Delete-protection scan: returns ``(blocking_ids, unparseable)``.
+
+        ``blocking_ids`` = active skills declaring ``target_id`` (parsed set);
+        ``unparseable`` = fail-closed candidates (§4). Either non-empty blocks
+        an ordinary delete; the forced path checks companion coverage over the
+        union with identical semantics (FR-002 binding clause)."""
+        dependents: list[str] = []
+        unparseable: list[str] = []
+        for sid in self.backend.list_skill_ids(scope):
+            row = self.backend.get_skill(scope, sid)
+            if row is None:
+                continue
+            try:
+                deps = self._strict_deps(row.content)
+            except ValueError:
+                unparseable.append(sid)   # fail-closed (§4 probe failure)
+                continue
+            if not deps and "depends_on" in (row.content or ""):
+                unparseable.append(sid)   # degraded parse of a declaring block
+                continue
+            if target_id in deps:
+                dependents.append(sid)
+        return dependents, unparseable
 
     def _propose_dependent_update(self, pid, now, expires, scope, skill_id,
                                    removed_id, reason, session) -> dict:
@@ -688,6 +1002,12 @@ class SkillsService:
                 raise ServiceError("PROPOSAL_STALE", f"{skill_id!r} exists")
             if self._cap_reached(scope):
                 raise ServiceError("CAP_REACHED", f"{scope} cap reached")
+            # FR-004 (C2): revalidate declared deps against CURRENT store state
+            # inside the serialization boundary, BEFORE any put/history/audit
+            # write — missing id ⇒ DEPENDENCY_UNRESOLVED naming it; zero writes.
+            self._apply_dep_revalidation(action=action, scope=scope,
+                                         skill_id=skill_id,
+                                         content=proposal["content"])
             self.backend.put_skill(scope, skill_id, proposal["content"], 1,
                                    iso(now), iso(now))
             self._append_history(scope, skill_id, 1, "create", proposal["reason"],
@@ -702,6 +1022,10 @@ class SkillsService:
             current = self._current_canonical(scope, skill_id)
             if compute_sha256(current) != proposal["base_sha256"]:
                 raise ServiceError("PROPOSAL_STALE", "skill changed since propose")
+            # FR-004 (C2): same boundary-inner revalidation for update.
+            self._apply_dep_revalidation(action=action, scope=scope,
+                                         skill_id=skill_id,
+                                         content=proposal["content"])
             cur_version = int(split_markdown(current).frontmatter.get("version", 0))
             new_version = cur_version + 1
             self.backend.put_skill(scope, skill_id, proposal["content"], new_version,
@@ -719,6 +1043,10 @@ class SkillsService:
             current = self._current_canonical(scope, skill_id)
             if compute_sha256(current) != proposal["base_sha256"]:
                 raise ServiceError("PROPOSAL_STALE", "skill changed since propose")
+            # D-08/C2 apply-side leg with repair-path guidance (T019 wording;
+            # structural parse of the prepared payload was gated at propose).
+            self._apply_dep_revalidation_rollback(
+                scope=scope, skill_id=skill_id, content=proposal["content"])
             cur_version = int(split_markdown(current).frontmatter.get("version", 0))
             new_version = cur_version + 1
             self.backend.put_skill(scope, skill_id, proposal["content"], new_version,
@@ -736,6 +1064,51 @@ class SkillsService:
             current = self._current_canonical(scope, skill_id)
             if compute_sha256(current) != proposal["base_sha256"]:
                 raise ServiceError("PROPOSAL_STALE", "skill changed since propose")
+            # FR-001/FR-002 (C3/C4): recompute INSIDE the boundary — after base
+            # check, before archive/write. D-14 fail-closed: unparseable stored
+            # candidates count as potentially dependent on BOTH paths and are
+            # named identically (never silently skipped). Zero writes on every
+            # refusal (§7): no archive removal, no status churn.
+            dependents, unparseable = self._dependents_blocking(scope, skill_id)
+            blockers = dependents + [s for s in unparseable if s not in dependents]
+            forced = proposal.get("forced") is True   # marker absence ⇒ not forced
+            if blockers:
+                if not forced:
+                    raise ServiceError(
+                        "DEPENDENCY_REQUIRED",
+                        f"skill {skill_id!r} is required by skill(s) "
+                        f"{', '.join(blockers)}; a skill must not be deleted "
+                        f"while other skills depend on it. Remove the "
+                        f"dependency first (update each dependent), or propose "
+                        f"the delete with force: true after user consent.")
+                # C4 coverage: every parsed dependent needs an already-applied
+                # or live-pending companion from THIS propose flow; unparseable
+                # candidates can never be covered — identical fail-closed.
+                companions = proposal.get("companion_proposal_ids") or []
+                uncovered = []
+                for dep in dependents:
+                    covered = False
+                    for c in companions:
+                        rec = self.backend.get_proposal(c)
+                        if (rec is not None
+                                and rec["action"] == ACTION_UPDATE
+                                and rec["skill_id"] == dep
+                                and rec["status"] in ("applied", "pending")):
+                            covered = True
+                            break
+                    if not covered:
+                        uncovered.append(dep)
+                if uncovered or unparseable:
+                    named = sorted(set(uncovered) | set(unparseable))
+                    raise ServiceError(
+                        "DEPENDENCY_REQUIRED",
+                        f"forced delete of {skill_id!r} cannot proceed: "
+                        f"dependent(s) without an applied or live-pending "
+                        f"companion removal proposal, and/or unverifiable "
+                        f"(unparseable) stored skill(s): {', '.join(named)}. "
+                        f"Apply the companion updates first, re-propose with "
+                        f"force: true after user consent, or repair/remove the "
+                        f"unreadable skill(s).")
             key = proposal.get("_archive_key")
             if not key:
                 stamp = now.astimezone(timezone.utc).strftime("%Y%m%d-%H%M%S")

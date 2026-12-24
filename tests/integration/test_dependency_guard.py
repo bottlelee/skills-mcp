@@ -131,21 +131,49 @@ def test_force_delete_multiple_dependents_keeps_other_deps(backend):
 
 
 def test_dependencies_are_scope_local(backend):
-    """FR-006: dependencies only count within the same scope."""
+    """FR-006: dependencies only count within the same scope.
+
+    Rewritten under 003-boxer-hardening FR-003 (T014 / plan §SC-002 register):
+    the 002-era dangling allowance this test relied on ("dangling but allowed")
+    is intentionally reversed — propose-time existence validation now refuses
+    unresolvable same-scope declarations. Scope-locality coverage is PRESERVED,
+    not relaxed: the positive half seeds ``b`` in BOTH scopes so project-skill
+    ``a`` depends on a resolvable project-local ``b``, and deleting GLOBAL
+    ``b`` stays unblocked (the dependent scan is scope-local); the negative
+    half asserts the cross-scope dangling create is now refused.
+    """
     _, service, _ = backend
+    # b exists in BOTH scopes: each scope's dependents resolve locally.
     _seed(service, "global", "b")
-    # project skill a declares a dependency on b (which does not exist in
-    # the project scope) — dangling but allowed
+    _seed(service, "project", "b")
+    # project skill a depends on the PROJECT-LOCAL b (resolvable ⇒ legal).
     _seed(service, "project", "a", depends_on=["b"])
 
-    # deleting b in global scope is not blocked by the project-scope skill
+    # deleting global b is not blocked by the project-scope skill — the
+    # dependent scan for scope X sees only X's skills. Deleting GLOBAL b is
+    # unblocked w.r.t. a (whose dependent edge lives in project and resolves
+    # to PROJECT b, which remains). Both deletes propose cleanly.
     d = service.propose(action="delete", scope="global", skill_id="b",
-                        reason="del")
+                        reason="del global b")
     assert d["ok"], d
     # deleting a in project scope is not blocked either (no project dependent)
     d2 = service.propose(action="delete", scope="project", skill_id="a",
-                         reason="del")
+                         reason="del project a")
     assert d2["ok"], d2
+
+    # Negative half (FR-003 / SC-002 register): a cross-scope DANGLING create —
+    # the id exists only in global, declared from project — is now refused at
+    # propose time with VALIDATION_ERROR naming the id. Nothing stored.
+    before = len(service.backend.list_proposals())
+    content = build_skill_content(
+        "cross", "dangling across scopes", [], valid_skill_body(),
+        scope="project", depends_on=["global-only-id"])
+    with pytest.raises(ServiceError) as ei:
+        service.propose(action="create", scope="project", skill_id="cross",
+                        content=content, reason="cross-scope dangling")
+    assert ei.value.code == "VALIDATION_ERROR"
+    assert "global-only-id" in ei.value.message
+    assert len(service.backend.list_proposals()) == before
 
 
 def test_standard_update_can_remove_last_dependency(backend):

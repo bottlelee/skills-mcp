@@ -58,6 +58,22 @@ A skill may declare dependencies on other skills via the agent-owned frontmatter
   dependencies are preserved). All proposals are ordinary two-phase proposals the
   user reviews and applies.
 
+Dependency validation is enforced at both phases: propose-time existence checks
+(`VALIDATION_ERROR` naming every unresolvable id; nothing stored) and apply-time
+revalidation inside the serialization boundary (`DEPENDENCY_UNRESOLVED`; zero
+writes). **Delete protection fails closed**: when an in-scope stored skill's content
+cannot be strictly parsed, its dependency declarations cannot be verified — delete
+protection (ordinary AND forced paths alike) then refuses with `DEPENDENCY_REQUIRED`
+naming those unparseable skills instead of proceeding on a possibly undercounted set.
+Repair or remove the unreadable skill(s) first; this is a fail-closed obligation, not
+an exclusion that can be waived.
+
+Legacy dangling edges (declared before existence validation existed) stay functional:
+preserving updates pass with a non-blocking warning listing each unresolved id, and
+`search_skills` exposes them per record as `unresolved_legacy_dependencies` — which
+lists **extractable declared ids only**; skills failing the strict parse probe are
+named by delete-side refusals above, never surfaced as dependency edges.
+
 ## What the server exposes
 
 **Resources (read-only, `text/markdown`)**

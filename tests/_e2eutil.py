@@ -20,8 +20,8 @@ from mcp_skills.server import build_server
 from mcp_skills.web import build_app
 
 
-def store_env(tmp) -> dict:
-    """Env mapping for a fresh ``local`` store rooted under ``tmp``.
+def store_env(tmp, *, kind: str = "local") -> dict:
+    """Env mapping for a fresh ``local`` (or ``sqlite``) store under ``tmp``.
 
     ``PYTHONPATH`` points at the repo ``src`` dir so a spawned ``python -m
     mcp_skills`` subprocess (T047) can import the package regardless of how the
@@ -36,12 +36,18 @@ def store_env(tmp) -> dict:
     project.mkdir(parents=True, exist_ok=True)
     src = Path(__file__).resolve().parents[1] / "src"
     env = {
-        "MCP_SKILLS_STORE": "local",
-        "MCP_SKILLS_HOME": str(home),
-        "MCP_SKILLS_PROJECT": str(project),
-        "MCP_SKILLS_DATA": str(home / "skills.db"),
         "PYTHONPATH": str(src) + os.pathsep + os.environ.get("PYTHONPATH", ""),
     }
+    if kind == "sqlite":
+        env["MCP_SKILLS_STORE"] = "sqlite"
+        env["MCP_SKILLS_HOME"] = str(home)
+        env["MCP_SKILLS_DATA"] = str(tmp / "skills.db")
+        env["MCP_SKILLS_PROJECT_SLUG"] = "proj"
+    else:
+        env["MCP_SKILLS_STORE"] = "local"
+        env["MCP_SKILLS_HOME"] = str(home)
+        env["MCP_SKILLS_PROJECT"] = str(project)
+        env["MCP_SKILLS_DATA"] = str(home / "skills.db")
     return env
 
 
@@ -75,14 +81,15 @@ async def uvicorn_serve(app):
 
 
 @asynccontextmanager
-async def http_server(tmp, monkeypatch, *, token=None):
-    """Build a real server behind a fresh local store and serve it.
+async def http_server(tmp, monkeypatch, *, token=None, kind: str = "local"):
+    """Build a real server behind a fresh store and serve it.
 
     ``token`` (``MCP_SKILLS_HTTP_TOKEN``) enables the bearer gate so T046 can
     prove the protected endpoints reject unauthenticated traffic while
-    ``/health`` stays open. Yields the base URL.
+    ``/health`` stays open. Yields the base URL. ``kind`` selects the backend
+    family of the underlying store (T013 dual-backend e2e).
     """
-    env = store_env(tmp)
+    env = store_env(tmp, kind=kind)
     if token is not None:
         env["MCP_SKILLS_HTTP_TOKEN"] = token
     else:

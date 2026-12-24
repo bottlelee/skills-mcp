@@ -525,6 +525,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
   - sqlite 後端以 **每 request 一筆連線 + `busy_timeout` + WAL（多讀單寫）** 保證原子性；寫路徑由 DB 單寫者串行。
   - propose / apply 全程持鎖 / 持事務完成 讀-校驗-寫。
 - **信任鏈**：skill 內容會進入 agent context；信任錨點是「用戶在 apply 時已審查 diff」。來源於第三方的內容（如網上教程）經此流程由用戶把關。
+- **依賴驗證與刪除保護（003 hardening，fail-closed）**：propose 階段存在性校驗（未解析 id ⇒ `VALIDATION_ERROR` 列名拒絕、零存儲）；apply 階段在序列化邊界內重算（缺 id ⇒ `DEPENDENCY_UNRESOLVED`、零寫入）。刪除保護的dependent扫描 **fail-closed**：scope 內無法嚴格解析的Stored skill（frontmatter 破損或 `depends_on` 結構性損壞——注意 `split_markdown` 對破損 YAML 靜默降級為 `fm={}`，故探測不可只靠例外）視同「可能依賴」，普通與 force 路徑一律以 `DEPENDENCY_REQUIRED` 列名拒絕，絕不在被低估的集合上繼續。此為運維需知的 fail-closed 義務（非豁免）。舊版懸空依賴邊保留有效：preservation update 附帶非阻塞 warning 列名每個未解析 id；修復面向機器可讀表面 = `search_skills` 回應欄位 `unresolved_legacy_dependencies`——該表面只列**可提取的已声明 id**；解析失敗的 skill 由刪除側拒絕列名、永不在此出現（表面 ≠ 偵測邊界）。
 - **審計**：apply / discard / archive / prune 全量記錄 `audit.jsonl`（含 proposal id、reason、session）。
 
 ---
