@@ -1,0 +1,127 @@
+# Research & Decisions — 003-boxer-hardening (Phase 0)
+
+Format per `/speckit.plan`: each thread states **Decision / Rationale / Alternatives considered**. All code citations verified at HEAD `1f6e679` by direct read or grep during this phase. This file resolves every "NEEDS CLARIFICATION" candidate that the spec deferred to plan stage (A9 naming, UV-a/UV-b transaction conclusions, FR-009 arithmetic, reachability #11) and records the audit evidence behind frozen-register items #5/#6/#7/#11.
+
+## R1 — UV-a: sqlite pending-cap count+insert transaction boundary (frozen #1)
+
+**Decision**: HEAD contains **no pending cap at all** — FR-010 is new work, so the question resolves to a design mandate plus a guard-test obligation. The plan's conclusion (D-01): the unresolved-count query and every insert of one propose call execute inside ONE atomic unit formed by `backend.scope_write_lock(scope)` + `backend.transaction()`; on sqlite that unit **is** a single `BEGIN IMMEDIATE` transaction (the existing primitive, sqlite.py L102–129: explicit `BEGIN IMMEDIATE`, `_local.in_txn` flag suppressing per-helper commits via `_commit` L126–129, rollback-on-exception). On local, the scope-level flock (lock.py `file_lock`, held across the whole critical section) serializes concurrent proposes so count→insert cannot interleave. Forced-delete companion sets are counted and stored as one fail-before-store unit (`existing_unresolved + len(new_set) > cap` ⇒ reject whole set, per FR-010 wording).
+
+**Rationale**: evidence that the primitive is real and proven — apply() already wraps put_skill+append_history+append_audit in exactly this block (service.py L658–676; comment T-1/T-7 at L660–665), and `isolation_level=None` autocommit connections (sqlite.py L76) mean no implicit transactions can race the explicit one. Edge Case enumeration at spec L147 lists pending-cap counting among checks that MUST execute inside the serialization boundary — the design satisfies it by construction; because no cap code exists to test today, the falsifiable artifact is the **guard test** (racing proposes against a small N on both backends: exactly N accepted, N+1-th `PENDING_CAP_REACHED`, zero extra stored), which tasks must add per the frozen item's acceptance clause.
+
+**Alternatives considered**: (a) count outside the lock then re-check inside — rejected: TOCTOU window remains, precisely what F1/F2 proved exploitable; (b) sqlite-only enforcement with local relying on eventual consistency — rejected: NFR-004 demands identical observable guarantees and local's flock makes real serialization cheap; (c) new dedicated proposal-lock primitive — rejected: existing scope lock + transaction() cover it without interface sprawl.
+
+## R2 — UV-b: `_invalidate_siblings` per-path trigger enumeration + FR-011 invariant preservation (frozen #2)
+
+**Decision**: full path enumeration below; the FR-011 fix (D-02) preserves the invariant 「每次成功 apply 無条件觸發 sibling invalidation、與 applied-status 同批原子落地」 for every action, and companion-liveness work is unblocked to depend on explicitly recomputed coverage rather than on invalidation ordering.
+
+**Enumeration (HEAD evidence)** — one call site, six action paths:
+
+| Action | `_do_apply` branch (service.py) | mutates skill state? | sibling semantics keyed on `(scope, skill_id)` |
+|---|---|---|---|
+| create | L686–699 | yes (new active skill) | any same-id pendings become obsolete → invalidate (currently empty in practice; invariant keeps the unconditional call) |
+| update | L701–716 | yes (content bump) | canonical sibling case — US3/F5 target |
+| rollback | L718–733 | yes (version re-mint from archived body) | same as update |
+| delete | L735–747 | yes (skill removed, archived) | post-delete pendings for that id are unappliable → invalidation is honest state recording; companion updates target *dependents* (different ids) and are unaffected |
+| move | L749–759 | yes (source removed, target written) | source-scope siblings invalidated (list_proposals filtered by proposal scope); target-scope corner not touched today — noted, out of F1–F9 scope, no change |
+| restore | L761–772 | yes (re-ingest as new version) | racing same-id pendings obsolete → invalidate |
+
+Trigger point today: apply() **L667–668** — `_invalidate_siblings(proposal_id, scope, skill_id)` executes unconditionally for every action, **before** `_do_apply`, inside `scope_write_lock`+`skill_write_lock`+`transaction()`; implementation at L825–832 (self-pid excluded, status=="pending" filter, per-proposal `set_proposal_status(..., "invalidated")`). The F5 defect is exactly this ordering on local: invalidation lands before the outcome is known and nothing rolls back (boxer PoC trigger at boxer-findings.md L35).
+
+**Fix design (D-02)**: move the call to after `_do_apply(...)` returns successfully, still inside the same lock+transaction block; hoist the per-branch `_write_audit` calls so the single audit write happens after invalidation and receives the real `invalidated` list (audit shape is uniform across branches — action/version derivable from proposal+result). Failed applies now write zero status changes anywhere. Batch atomicity: sqlite gets true all-or-nothing from BEGIN IMMEDIATE; local cannot be atomically multi-file on plain FS, so LocalFSBackend overrides `transaction()` with **staged-commit** semantics for proposal-record mutations (buffer during the block; flush sequentially under the already-held locks at clean exit; any in-block failure ⇒ nothing flushed). Per-file writes remain temp+`os.replace` (Constitution III standard); the residual flush-phase prefix window is FS-inherent, documented (OQ-006 ★), and unobservable to any API-level assertion — SC-006's byte-identical-after-failure tests are the acceptance surface.
+
+**Invariant confirmation**: post-fix, every successful apply still triggers sibling invalidation unconditionally (empty list = no-op trigger); applied-status + invalidations land as one batch; no intermediate state exists where siblings are invalidated but nothing was applied. The frozen item's gating clause ("確認前不得依賴 sibling-invalidation 堵 companion-liveness") is satisfied: FR-002 coverage checking never consults sibling-invalidation — it recomputes active dependents and companion statuses (via `companion_proposal_ids` linkage, D-04 item 7) explicitly inside the boundary.
+
+**Rationale**: preserves all six paths' behavior while relocating exactly one call; audit hoist is shape-preserving; staging confines new machinery to proposal-status writes, leaving skill/history/audit file semantics untouched.
+
+**Alternatives considered**: (a) keep pre-invalidation but add rollback-on-failure — rejected: local has no undo journal; rollback itself could fail, re-creating torn states; (b) version-stamp proposals instead of invalidating — rejected: storage-model redesign, out of scope; (c) sqlite-only fix — rejected: NFR-004.
+
+## R3 — UV-O2b: FR-023 byte-identical comparison pinned entry-level (frozen #3)
+
+**Decision**: the sole canonical口径 (written into contracts/dependency-validation.md §comparison-semantics): compare `depends_on` values **per entry**, as exact string equality over the parsed, deduped, order-preserving lists produced by `parse_depends_on_value` (skill.py L144–167 — it dedupes preserving first occurrence at L165–166, so both compared sides are canonical normalized-by-parse string lists). A proposed dangling entry is exempt iff its exact string value occurs in the stored base's parsed list. Not whole-document byte comparison; not serialized-YAML/list-representation comparison; no fuzzy/normalization layer beyond YAML parse itself.
+
+**Rationale (attack analysis)**: boxer evaluated representation-change smuggling and found entry-level holds while list-serialization-level would be a usability bug, not a security hole (triage r2 O2(b)). Concretely: swapping `[ghost]` for `[gho st, <new-unresolvable>]` — the new entry isn't in base and doesn't resolve ⇒ refused; quoting/flow-style/order changes to preserved entries don't launder anything because only per-entry values are compared; duplicates collapse identically on both sides via parse-time dedup. Fail-closed edge: if the stored base frontmatter is unparseable, there is no readable base list ⇒ exemption set empty ⇒ strict validation applies — consistent with the FR-001/FR-002 identical-semantics rule (R2-M1 binding) and D-14's detection posture.
+
+**Alternatives considered**: whole-proposed-content byte equality vs stored bytes — rejected: would break every legitimate body edit that preserves `[ghost]` (the exact FR-023 use case); set-equality ignoring order — unnecessary since parse output is canonical ordered lists, and membership semantics are what exemption needs; normalized-string comparison (casefold etc.) — rejected: slugs are already constrained `^[a-z0-9-…]+$`, any normalization widens equivalence beyond spec.
+
+## R4 — A9 naming set with alternatives (frozen #4)
+
+**Decision**: the eight ledger rows in plan.md §A9 Naming Ledger; each carries spec出处 and precedent. Highlights of the choice space:
+
+- **Pending-cap knob** `MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE` — chosen by exact parallelism with `MCP_SKILLS_MAX_SKILLS_PER_SCOPE` (config.py L112) + constitution §V naming convention; default 500 from A3/OQ-002. Alternatives: `..._PENDING_LIMIT`, `..._UNRESOLVED_PROPOSALS` — rejected for breaking the `MAX_*_PER_SCOPE` pattern operators already know.
+- **`PENDING_CAP_REACHED`** — class-mateship with `CAP_REACHED` visible in the name itself; distinguishable string satisfies FR-010's "distinguishable" clause and A8 machine-matchability. Alternatives: `PROPOSAL_CAPACITY_EXCEEDED` (different vocabulary family), reusing `CAP_REACHED` with a qualifier field (breaks simple string-matching clients). Collision check: full grep of quoted UPPER_SNAKE codes in src/ at plan time shows no conflict (`PENDING_CAP_REACHED`, `DEPENDENCY_UNRESOLVED`, `RESTORE_REJECTED` all new; existing inventory documented in contracts/error-and-config-contracts.md).
+- **One shared dependency-family code** `DEPENDENCY_UNRESOLVED` for FR-004 apply revalidation AND every FR-013 restore refusal variant (unresolvable id, unparseable declaration) — frozen #4 forbids splitting across R2-M3/MO2/R3-F01, and the R3-F01 boxer text says "the **same** dependency-family error", which a single identifier makes literal. Semantics chosen over alternatives (`INVALID_DEPENDENCY`, `DEPENDENCY_NOT_FOUND`): "unresolved" covers both failure modes without implying existence-only checks; propose-time stays `VALIDATION_ERROR` per FR-003's fixed wording (no conflation).
+- **Expired-state representation**: persisted `"expired"` status literal (Key Entities vocabulary L236 already fixes the word; grep evidence at triage r3 confirmed src/ uses exactly {pending, applied, discarded, invalidated, expired} with no sixth status string) — GC writes it per FR-009 in addition to existing lazy apply-time marking (service.py L647–649). Rejected: computed-only expiry views — cap counting must distinguish persisted "expired-marked-but-not-yet-pruned" records (they count, Key Entities L236) from within-validity pendings; a view cannot be counted/pruned consistently across backends.
+- **FR-023 grandfathering表征**: derived-on-read + named surface `search_skills` field `unresolved_legacy_dependencies` (conditional presence). Alternative A — index markdown section: rejected as primary because markdown text is the weaker machine-readable form and local materializes it while sqlite computes on read (two persistence paths to keep equivalent); search_skills output is one service-layer computation ⇒ NFR-004 free. Alternative B — persisted `legacy_edges` registry per skill: rejected — new mutable state violates Constitution III's auto-generated/single-source posture and adds a drift surface; derivation from stored content cannot drift. Alternative C — list_proposals/policy surfaces: semantically wrong audience (proposal-scoped, not skill-state).
+- **Support names** (`forced`, `companion_proposal_ids`, `RESTORE_REJECTED`): minimal additive fields/codes with zero schema migration on either backend (extras channel already exists: sqlite extra_json L333–350/L223–226; local JSON records are schema-free per-proposal files). `RESTORE_REJECTED` kept separate from the dependency family so clients can distinguish identity/digest faults from dependency faults without message parsing.
+
+**Rationale**: every name is either precedent-parallel (knobs, class-mate codes) or minimal-additive (fields on existing channels); all are new machine-matchable contracts per A9's clause "resolved at plan stage without altering the behavioral contract".
+
+**Alternatives considered**: deferred naming to implement — rejected: frozen #4 makes it a plan deliverable precisely to prevent implement-time drift; bundling everything under `VALIDATION_ERROR`/`CAP_REACHED` — rejected: violates FR-010 distinguishability and A8's stable-contract intent.
+
+## R5 — MO3/UV-1 NFR-002 guard coverage audit (frozen #5)
+
+**Decision**: matrix in plan.md §NFR-002; five tasks items (four missing guards + one partial extension), no wording downgrade of NFR-002.
+
+**Rationale (audit method + evidence)**: grep-per-defense over tests/ at HEAD, results transcribed into the matrix with file:line anchors — `_safe_child` covered by test_review_regressions.py L43–50; metadata cap covered by test_boxer_fixes.py L55–68 (single `_enforce_meta` implementation serves reason/notes/session); cell escaping partially guarded via the index-format test's injection assertion (test_review_regressions.py L151–176, comment L166) while server.py `_md_cell` history formatter has no direct payload test; fail-closed auth behavior covered twice (unit gate tests + e2e 401 matrix at test_sse.py L84–97) but the constant-time property (`hmac.compare_digest`, web.py L146) is asserted nowhere; uuid4 ids, difflib shim branch, and sqlite pragma/transaction-atomicity have zero test references (greps empty beyond a conftest docstring mention). Each gap has a cheap deterministic guard (spy/capture/injected-failure/shape assertions), so upgrading NFR-002 wording is unnecessary — stronger to close the guards than to weaken the promise.
+
+**Alternatives considered**: downgrade NFR-002 to "guards where tests exist" — rejected: erodes an audited-protection promise for convenience; property-level spy test for constant-time instead of source scan — chosen (behavior-pinning, survives refactors); full WAL stress harness — rejected beyond the pragma+rollback-atomicity guard scope.
+
+## R6 — H1 legacy-test inventory (frozen #6)
+
+**Decision**: named list in plan.md §SC-002; exactly one affected test (`test_dependencies_are_scope_local`, tests/integration/test_dependency_guard.py L133–148), rewrite handling per spec Edge Case L149 first option, reversal rationale text pre-drafted for tasks deliverables.
+
+**Rationale**: exhaustive method — every `depends_on=[...]` literal under tests/ enumerated (13 sites / 2 files) and each seed traced for resolvability ordering: all other integration seeds create the target skill active in the same scope **before** any declarer proposes, so FR-003 propose-time checks pass unchanged; unit/test_skill_dependencies.py operates purely on parse/build/validate functions with invalid values as counterexamples (triage r1 prediction "expected unaffected" confirmed). The one affected seed's comment ("dangling but allowed", L137–138) self-documents the superseded 002-era allowance (specs/002-delete-dependency/spec.md L67/L115 verified verbatim at plan time).
+
+**Alternatives considered**: delete-and-replace with new-scope tests — rejected: loses the historical scope-locality intent that reviewers can diff; keep-and-xfail — rejected: SC-002 demands green suites with named exceptions + rationale, not parked failures.
+
+## R7 — UV5 disk-bound verification approach (frozen #7)
+
+**Decision**: D-15 — gated scaled-cap simulation (cap=3 via env override on the dual-backend fixture; N+1 rejection + measured footprint ≤ cap × max proposal size) as the acceptance test, analytical bound recorded (500 × ~100 KB ≈ 50 MB/scope per A3), full-scale stress demoted to an optional non-gated script in quickstart.md.
+
+**Rationale**: the security property is "rejection at N+1 regardless of payload size" — structurally size-independent, so a real-deployment-scale load test validates only disk arithmetic already fixed by the cap; triage r2 explicitly blessed "implement e2e 以縮小 cap 模擬溢出"; measured-footprint assertion on the scaled run still exercises the storage accounting path end-to-end.
+
+**Alternatives considered**: 50 MB synthetic stress in CI — rejected: runtime/flake cost, no incremental signal; pure-analytic bound with no test — rejected: leaves FR-010 acceptance (SC-004) unanchored.
+
+## R8 — Legacy-archive unparseable `depends_on` reachability (frozen #11 → fixes #10 landing strength)
+
+**Decision**: conclusion **not reachable via legitimate MCP ingest**; #10 nonetheless lands at full binding strength as defense-in-depth hardening; R3-F01 residual risk graded LOW under NFR-005.
+
+**Rationale (grep-decided evidence chain)**:
+1. Structural gate exists and predates this feature: `validate_create`/`validate_update` both invoke `_validate_depends_on` (skill.py L264/L317 → L215–227) which routes through `parse_depends_on_value` — the exact判据 function named by the frozen item — raising `ValueError` on non-list values (L153–155), non-str entries (L159–161), or invalid-slug entries (L162–164); errors abort proposals with `VALIDATION_ERROR` before canonical bytes are built (`_propose_create` L341–344 raises on `not res.ok`; `_canonical_from_agent`/`build_canonical` run only after). This behavior is pinned today by tests/unit/test_skill_dependencies.py L97–120 and test_dependency_guard.py L188–197 — i.e., it shipped with 002 (the file's docstrings cite FR-001/FR-002 of that spec), not something new this batch must add.
+2. Archives only ever snapshot validated active bytes: `archive_skill` copies the live skill.md verbatim into archive storage (local.py L389–410; sqlite.py L399–426) — no independent ingest path exists.
+3. Residual entry = out-of-band corruption/tampering of store or archive files (the "legacy/corrupted archive" residue triage r3 identified), which NFR-005 excludes as attacker model; 002-era *dangling* entries like `[ghost]` are well-formed slugs — dangling ≠ structurally broken, so even the legitimate legacy residue doesn't produce parse failures.
+4. Corollary for #10 strength: the R3-F01 remediation text is binding regardless of reachability (frozen register), NFR-004 parity requires removing local.py L469–474's silent-drop anyway, and D-05 makes parse-fail refusal structural; the SC-014 variant seed then guarantees that if a corrupted archive ever appears in the wild, both backends refuse identically instead of dropping declarations or raw-copying broken bytes.
+
+**Alternatives considered**: treat as unreachable → skip implementation — rejected: violates the binding-directive rule ("僅可依 A9 定名 identifier、不得改寫語義") and leaves a known parity break; add an ingest-time repair/migration for corrupted archives — rejected: no legitimate producer exists, NFR-005 excludes out-of-band actors, migration would invent scope.
+
+## R9 — FR-009 expiry/grace arithmetic (spec ambiguity resolved)
+
+**Decision**: normative formula `mark expired ⟺ now > expires + 7 days` (equivalently age-from-created > TTL+7d), recorded in contracts/proposal-lifecycle-contracts.md; existing lazy `PROPOSAL_EXPIRED` apply-refusal (service.py L647–651) untouched; grace window affects only GC marking and downstream pruning eligibility. OQ-008 ★ auto-resolved.
+
+**Rationale**: the `expires` field already embeds TTL (`expires = now + proposal_ttl_hours`, service.py L249), so "expiry further in the past than a grace window" reads naturally as 7 days past that expiry; SC-004's "pendings older than TTL + 7 days" and US4-s3's within-validity protection are all self-consistent under this reading, while a double-counted-TTL reading has no supporting clause anywhere and would delay cap-accounting truth (expired-marked-unpruned records must start counting promptly per Key Entities L236).
+
+**Alternatives considered**: literal `now − expires > TTL + 7d` — rejected per above; extend grace to allow applying past-expiry proposals — rejected: loosens existing TTL governance, out of scope.
+
+## R10 — Restore parity architecture (frozen #10/#12 interface reservation)
+
+**Decision**: D-05 single service-layer `_prepare_restore()` + shared prepared canonical payload written by both backends; additive digest field per backend with guarded migration for sqlite; OQ-010 ★.
+
+**Rationale**: today's divergence is structural — local rebuilds canonical content and silently drops unparseable `depends_on` (local.py L469–480), sqlite raw-copies archive bytes untouched (sqlite.py L452–456) while minting version/history rows; FR-013/R3-F01/FR-012/FR-015 all need strict validation before any write, and NFR-004 demands identical observable refusal behavior. Validating once at the service layer (where `get_archive` already exists on both backends — sqlite.py L235–240, local.py L271–280) makes parity a construction property rather than duplicated logic; zero-write discipline holds because every read/validation precedes the first write and the whole sequence stays inside apply's lock+transaction boundary (local parse/validate face already precedes writes per triage r3 closure note ②; sqlite's single-txn atomicity covers the rest). Digest verification against archive-read bytes happens before writing, so unifying the written payload cannot weaken FR-015. Missing-digest legacy archives follow A6 proceed-with-warning; missing frontmatter `name` on an archive is treated as corruption → `RESTORE_REJECTED` (fail-closed family posture), not silently defaulted — current local code's fallback to key-prefix id for the *write target* is removed either way because FR-012 forbids trusting in-archive identity.
+
+**Alternatives considered**: per-backend duplicated validation hooks (explicit #12 wording allows implement-side choice) — kept open as the reserved alternative, but plan recommends the structural solution; storing digests inside existing JSON blobs instead of a column/field — rejected: opaque nesting vs one greppable additive field, migration-equivalent effort.
+
+## R11 — FR-019 dual-stack loopback feasibility
+
+**Decision**: D-07 — helper-built pre-bound sockets for `127.0.0.1` and `::1` (when AF_INET6 available) served by ONE uvicorn Server via `serve(sockets=[...])`; strict startup validation of explicit `MCP_SKILLS_HTTP_HOST`.
+
+**Rationale**: API verified present in the pinned dependency (`uvicorn.Server.serve(self, sockets: list[socket.socket] | None = None)` — introspected at 0.54.0; pyproject floor `uvicorn>=0.29`), and the exact pattern already powers the e2e harness (tests/_e2eutil.py binds its own socket and passes it in). One Server ⇒ one lifespan ⇒ session manager semantics unchanged for `/mcp`; two loopback listeners satisfy SC-008's both-family trials without binding anything non-loopback. A dual-stack `::` socket with V6ONLY=0 would accept all interfaces — not loopback-only, excluded. Invalid-host startup failure uses `ipaddress` parsing + bind probe before serving (US7-s2 "clear error rather than silently falling back"). Deployment interaction recorded for doc duties: container center-mode (`make run` port mapping / Dockerfile ENTRYPOINT default) now requires explicit `MCP_SKILLS_HTTP_HOST` — the in-container HEALTHCHECK on 127.0.0.1 is unaffected (same interface it already polls).
+
+**Alternatives considered**: two Server instances/threads — rejected: duplicated lifespan would fight over the streamable session manager; host="localhost" resolver default — rejected: family coverage becomes resolver-order dependent, failing SC-008 determinism; bind-all + firewall expectations — rejected: violates loopback-by-default hardening intent.
+
+## R12 — Seam scan results beyond named findings (rollback wiring / move observation)
+
+**Decision**: rollback joins the dependency-validation family at propose+apply with base-relative exemption and repair-path error guidance (D-08, OQ-007 ★ — grounded in FR-023 L210's "by any path" absolutism sentence, so no spec change is needed); MOVE cross-scope dangling edges recorded as a follow-up observation only (OQ-009 ★) because the frozen register forbids silent scope expansion and move semantics redesign is a product decision.
+
+**Rationale**: `_propose_rollback` re-ingests archived bodies through `extract_depends_on` with zero structural validation today (service.py L429–456 — an uncaught `ValueError` would even escape as INTERNAL_ERROR there), making it the same family of "protection-relevant seam fail-silent/unvalidated" that R3-F01's matcher flagged; leaving it unwired while wiring restore would contradict FR-023's absolutism wording. Conversely, MOVE's unchanged-edge behavior is pre-existing 002-era semantics outside F1–F9 — routing (not fixing) honors spec L270 + the frozen declaration.
+
+**Alternatives considered**: apply-time-only rollback check — rejected: two-phase UX wants propose-time refusal; expand batch to fix move too — rejected: register freeze + scope discipline; ignore both silently — rejected: R3-F01 family flag demands seams be either closed or explicitly routed.
