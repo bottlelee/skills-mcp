@@ -2,10 +2,12 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **plan gate ✅ CLOSED（boxer r2 PASS，FP-P1~P8 8/8 CLOSED）** → triage-r5 轻量登録（r015）→ tasks
-- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: **plan gate ✅ CLOSED（boxer r2 PASS）→ triage r5 ✅ proceed → RQ micro-pass landed（eb237f0）** → tasks-round1（r016 dispatch 中）
+- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 1, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
 
 ## Gate 記錄（續）
+- triage r5 (r015): verdict=**proceed → tasks，NO THREE-STRIKE**。FP-P1~P8 **封账 CLOSED@plan-r2-gate**（implement 期再報→strike=2）。R2-L1＝新指紋 FP-R2L1 strike=1（text scoping vs lock-discipline 相異縫）、R2-L2＝FP-R2L2 strike=1（upstream-owner＝r4 ledger text，revise 奉命逐字无错）；两条均路由 RQ quick touch-up@plan pre-dispatch。**Tasks dispatch 输入冻结版 v2.0**（A 处置表＋B r4 delta U-1/2/4+P-A~F＋C deliverables C-0~C-12＋Coverage reconciliation duty）入台账。append-only 139+/0− PREFIX md5 同。
+- RQ micro-pass (orchestrator 执行): RQ-1 lifecycle §5 L47 追加 FR-009 marking qualification；RQ-2a/b 去 `\"` 伪影 ×3——验收全过（grep 零命中、三檔各 1+/1−）→ commit `eb237f0`。
 - boxer-check-plan r2 (r014): ✅ **gate PASS**。**FP-P1~P8 全 CLOSED、零 recurrence/零 strike 升级**；M5/MO1/UV3 零復活；禁改清單零觸碰（DR-R3F01 md5 `9f02b8…` 两 commit 相同）；r1「守住 15 面」＋本輪新復認 10 面明記。新 LOW×2：**R2-L1**（lifecycle §5 L47 defaults row 殘句 vs Patch E marking-always——default config 下 GC 永不 mark→FR-009 不合规縫；remediation＝一行限定語）、**R2-L2**（`\"` 轉義偽影 ×2 處 dep-validation L55/catalog L11 byte-unfaithful vs local.py L477–478 plain quotes；根因在台账上游 r4 production-ready 文字、revise 奉命逐字正確——一行正規化）。UV-R2a/b/c routed。→ triage r5 轻量登録（指纹登记＋tasks doc-absorb register delta）后进 tasks。
 - plan r2 (r013): ✅ commit `5317a5e`（5 檔 23+/13−）。patches A–H 逐字落地（台账錨點全數命中）；三處钉死零改寫（status-batch-then-audit ×3 一致、RESTORE_REJECTED 家族＋PROPOSAL_STALE re-home note、VALIDATION_ERROR non-discretionary）；DR-R3F01 blockquote md5 相同（只以 context line 出现）；A9 identifier 計數全數只增不減零改名。演繹 6 條已記錄——重点：②台账 production-ready 文字内 `\"` 轉義偽影照錄（字节忠誠 vs 源码字形，一行 follow-up 可正規化）；③C(iii) 駁回備忘落 dep-validation §3 L38。
 - triage r4 (r012): verdict=**rework:plan round2，NO THREE-STRIKE**。8/8 findings＝新指紋 FP-P1~P8 起賬 strike=1、全數 fix_now@plan-r2（LOW×4 同輪收編理由＝皆 contract/normative text，defer 迫使 tasks 自起草未裁決規範）。三處 either/or 钉死：**status-batch-then-audit**（crash window 單邊安全）、**RESTORE_REJECTED**（A9 item8 零撤回＋七步 fault-precedence first-failure-wins）、**VALIDATION_ERROR** for rollback propose-time structural defect（A8 frozen）。F-P3 特别裁決＝contract qualification 足夠、**不需 register amendment**（与 OQ-009 一致；frozen 所禁為 silent 擴充）。Patch A–H 逐字 production-ready＋錨點＋自檢清單入台账「plan-round2 必修範圍」節。Unverified：U-1→implement fault test、U-2→tasks pin 口徑、U-3 absorb→Patch B(iii)、U-4→tasks verification（container-gate loud red）。append-only PREFIX-OK 115+/0−。
