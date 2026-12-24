@@ -2,8 +2,13 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **tasks gate ✅ CLOSED（boxer r2 PASS：FP-T1/T2 closure、转义还原＝正确非 drift、U-B 63 cells 零 orphan）** → implement-round1（r021 dispatch 中——最后一棒，终点＝容器门 make test 全绿）
-- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 1, boxer-accept: 0}
+- current_stage: **implement — PER-TASK 派发模式（用户裁決 2026-12-25）**：保留 T001–T020 phase commits；WIP stash /tmp/opencode/wip-r021/ 供参考；r022=T021 起每 task 一个 subagent、串行 queue depth 1，至 T062
+- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 43, boxer-accept: 0}
+
+## Implement per-task policy（r021 cancelled 后的新纪律）
+- r021（单体 agent）cancelled：T001–T020 三段 commits 保留（a95c96b/89e6d47/8f37e07，含容器门证据）；US3 WIP 存 /tmp/opencode/wip-r021/{full-wip.patch,tasks.md,两测试檔}——**仅参考、非权威**。
+- 每 task dispatch：runs.jsonl 一行（r0NN=Txxx）、独立 subagent、fresh context＋constitution＋该 task acceptance 全文＋边界规则；完成回报→编排器回填→下一个。顺序严格 T021→T062。
+- 首棒 r022（T021）附加职责：容器基线验证 `make test`（US1 commit 未经 in-container 验证记录——红则 HALT）。
 
 ## Gate 記錄（續）
 - boxer-check-tasks r2 (r020): ✅ **gate PASS**。**FP-T1/FP-T2 closure**（P1–P4/P5–P6 byte-verbatim 落地、r1 exploits 全死——T032 zero-overlap FAILS 正面封殺順序腿）；**转义还原裁決＝正確非 drift**（五段证据链：台账 `\`` 12处全 confined r6 節＋正規化 containment 全綠零損独立证明＋FP-R2L2 判例链＋反事实照录反而引入 artifact）；**U-B exhaustive audit**：Ledger A(25)/B(14)/C(15)/D/Trigger Map(9) 63 cells rows 逐 cell 对賬——零 orphan 零虚锚（唯一 OBS-R2-1＝r1 legacy pointer typo "§4.1" 記録級、勿修）；M5/MO1/UV3 tasks 层零复活。Observations R2-1~R2-4 記録不阻塞移交台账。Strike：FP-T1/T2=1 closure 不升賬、無三振。容器工具链实測＝podman build+run（Makefile L16–18）。
