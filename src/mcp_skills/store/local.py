@@ -549,17 +549,38 @@ class LocalFSBackend(StoreBackend):
         return removed
 
     def gc_expired_audit(self, keep_days: int, now_iso: str) -> int:
-        """Retention-prune ``audit.jsonl`` (boxer #2: the audit trail was never
-        pruned). Best-effort atomic rewrite; see caveat below.
+        """Retention-prune ``audit.jsonl`` by age (boxer #2 remediation: audit
+        records gained the retention GC the trail always lacked). Best-effort
+        atomic rewrite under the scope lock; the service-layer metadata size cap
+        is the primary DoS bound (each record <= 2 KB, so the audit can only grow
+        with operation count, not payload size), this bounds it by age.
 
-        The metadata size cap enforced in the service layer is the primary
-        DoS bound (each record is now <= 2 KB), so even without GC the audit
-        can only grow with operation count, not payload size. This GC bounds it
-        by age. The rewrite is done under the scope lock so concurrent prunes
-        and the index rewrite cannot corrupt each other; a *concurrent*
-        ``append_audit`` (which deliberately does not take the scope lock to
-        avoid a deadlock inside ``apply``) that lands in the tiny rewrite window
-        may be dropped — acceptable for a review trail, and bounded by the cap.
+        State-B accepted-loss-window declaration (FR-008 / SC-005, lifecycle
+        two-state rule — LOCAL backend only): the rewrite snapshots the file,
+        drops aged lines and replaces it atomically via temp-file + rename.
+        ``append_audit`` deliberately does NOT take the scope lock: ``apply``
+        already holds that lock (plus the per-skill flock) when it appends audit
+        records, and a nested acquisition of the same flock file from a second
+        in-process handle would self-deadlock (cf. the TLS re-entrancy
+        bookkeeping in ``_skill_lock``). Consequence — the accepted window: a
+        record appended between this method's snapshot read and its atomic
+        rename may be dropped. That residual loss is ACCEPTED for the review
+        trail and bounded by the metadata cap; it is declared here AND in the
+        operator docs (README.md, Environment variables section) so exactly one
+        state ships — never an undocumented middle. The sqlite backend instead
+        serializes writers at the database level (WAL single-writer +
+        busy_timeout) and has no such window.
+
+        Opt-in-only: under the shipped default ``keep_days == 0`` the early
+        return below means no rewrite happens at all — "the early return gates
+        retention-based pruning only; the FR-009 expired-marking duty (§2/§6)
+        applies regardless of retention knobs" (C-0 citation rule, verbatim). A
+        positive ``keep_days`` is an explicit operator decision that deviates
+        from Constitution Principle II's permanent-retention guarantee (see the
+        knob docs' deviation declaration). Concurrency evidence:
+        tests/integration/test_audit_gc_concurrency.py runs a barrier-synchronized
+        append-vs-GC harness with in-test contention-occurrence counters on both
+        backends (T025 / standing rule 7).
         """
         if keep_days == 0:
             return 0
