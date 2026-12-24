@@ -165,7 +165,7 @@ updated: 2026-11-23
 - `content` 在 propose 時物化（rollback 也拷入目標版本內容）；`delete` 無 content（diff 為全文刪除）。
 - `move`：內容不變，記錄 `target_scope`，不产生版本號。
 - 同一 skill 允许多個 pending proposal 並存；apply 一個後其餘自動轉 `invalidated`（apply 回應中列出）。
-- **過期與清償（review 定案 B5）**：`expired` 為 **lazy 態**——`list_proposals` / `apply` / `propose` 時比對 `now > expires` 判定（無 daemon）；已過期提案在被讀到時視同 `expired`。終態（applied / discarded / invalidated / 已過期）提案可被 **GC**：保留最近 N 天（`MCP_SKILLS_PROPOSAL_KEEP_DAYS`，默認 14）供抽查，超過者移除並寫 `op=prune` audit；local 模式 `proposals/` 由此避免無限累積。
+- **過期與清償（review 定案 B5）**：`expired` 為 **lazy 態**——`list_proposals` / `apply` / `propose` 時比對 `now > expires` 判定（無 daemon）；已過期提案在被讀到時視同 `expired`。終態（applied / discarded / invalidated / 已過期）提案的保留天數由 `MCP_SKILLS_PROPOSAL_KEEP_DAYS` knob 調控：默認 `0` = **不限**（全部留存供抽查），僅當操作員顯式設置正值時才按年齡 cutoff 移除並寫 `op=prune` audit；local 模式 `proposals/` 由此在正值模式下避免無限累積。C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
 
 ### 3.6 `audit.jsonl`（append-only）
 
@@ -490,7 +490,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
 規則要點：
 
 - 同一 skill 同時只允許一個提案被 apply；apply 成功時同 skill 其餘 pending → `invalidated`，並在返回中列出（agent 需知會用戶）。
-- 「展示 diff 給用戶」是**流程約束**：靠 instructions + apply 的 description + 審計鏈（proposal 永久保存 reason / diff，用戶可抽查）；MCP 協議層不強制。硬攔截由 client tool approval 提供（§5.1）。
+- 「展示 diff 給用戶」是**流程約束**：靠 instructions + apply 的 description + 審計鏈（proposal reason / diff 全量入審計；保留天數由 retention knobs 調控——默認不限，正值屬操作員明確決策），用戶可隨時抽查；MCP 協議層不強制。硬攔截由 client tool approval 提供（§5.1）。
 - 用戶提出修改時，agent 修改內容後**重新 propose**（舊提案 discard），避免「同意 A、應用 B」的漂移。
 
 ### 5.1 同意強制：client tool approval（決策 1）
@@ -541,13 +541,16 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
 | `MCP_SKILLS_PROJECT_SLUG` | 未設置（sqlite 模式 project scope 禁用） | sqlite 模式：project 標識（slug，非路徑） |
 | `MCP_SKILLS_HISTORY_LIMIT` | `10` | 每個 skill 保留版本數 |
 | `MCP_SKILLS_PROPOSAL_TTL_HOURS` | `24` | 提案過期時間 |
-| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `14` | 終態提案保留天數（GC，§3.5 / review B5） |
+| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `0` | 終態提案保留天數（GC knob-controlled；`0` = 不限，正值才按年齡清除，§3.5 / review B5） |
+| `MCP_SKILLS_AUDIT_KEEP_DAYS` | `0` | 審計記錄保留天數（GC knob-controlled；`0` = 不限，正值才按年齡清除） |
 | `MCP_SKILLS_RUNS_LIMIT` | `200` | 每個 skill 保留執行記錄數 |
 | `MCP_SKILLS_MAX_SKILLS_PER_SCOPE` | `50` | 每 scope active skill 上限（`0` = 不限，§3.10） |
 | `MCP_SKILLS_STALE_DAYS` | `90` | stale 信號閾值（`last_run` 距今天數，§3.10） |
 | `MCP_SKILLS_ARCHIVE_KEEP_DAYS` | `180` | 歸檔快照保留天數（GC，`0` = 不限，§3.10） |
 | `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP 模式監聽端口（可定義） |
 | `MCP_SKILLS_HTTP_TOKEN` | 未設置（不認證） | 設置後 `/sse` 與 `/mcp` 要求 Bearer token |
+
+Retention knobs default to unlimited (`0`) and are knob-controlled. Positive-retention deviation declaration (contracts/error-and-config-contracts.md §4 item 2 / proposal-lifecycle-contracts.md §5 — ships with this knob documentation): setting a positive retention value knowingly deviates from Constitution Principle II's permanent-retention guarantee and constitutes an explicit operator decision; the constitution text itself is not amended, defaults align code to it, and positive values retain the established age-cutoff GC semantics unchanged. C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
 
 客戶端配置示例：
 
@@ -740,7 +743,7 @@ client 按 §8 的 HTTP 配置接入 `http://<host>:9527/mcp`。
 | B2 | apply create/move/restore 目標已存在 → `PROPOSAL_STALE` | §4.3 |
 | B3 | rollback 目標被 prune → `VERSION_NOT_FOUND` | §4.3 |
 | B4 | move 改寫 frontmatter scope、URI 改變；同名衝突 → `PROPOSAL_STALE` | §4.3 |
-| B5 | `expired` 為 lazy 態；終態提案 GC（`MCP_SKILLS_PROPOSAL_KEEP_DAYS` 默認 14，寫 `op=prune`） | §3.5 / §8 |
+| B5 | `expired` 為 lazy 態；終態提案 GC retention knob-controlled（`MCP_SKILLS_PROPOSAL_KEEP_DAYS` 默認 `0` = 不限，正值才按年齡清除並寫 `op=prune`） | §3.5 / §8 |
 | B6 | 每個 tool 回單一 `TextContent`（JSON），失敗另設 `isError=true` | §4.3 |
 | B7 | audit 加 `action` 欄位；移除 `archive` op（delete = `op=apply, action=delete`） | §3.6 / §3.8 |
 | C1 | pin `mcp` SDK 版本；M5 前 spike 驗證 SSE + Streamable HTTP 共掛 | §9 |

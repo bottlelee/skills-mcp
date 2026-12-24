@@ -34,7 +34,9 @@ ACTION_RESTORE = "restore"
 
 # Metadata size gate (boxer #2/#3): reason / notes / session are caller-controlled
 # and, unlike the skill body (capped at 50 KB in store/skill.py), were unbounded.
-# The audit trail is never pruned, so an uncapped field is a disk-exhaustion DoS.
+# Audit records accumulate without bound by default — retention is knob-controlled
+# (`MCP_SKILLS_AUDIT_KEEP_DAYS` defaults to unlimited; a positive value is an
+# explicit operator decision) — so an uncapped field is a disk-exhaustion DoS.
 META_MAX_BYTES = 2 * 1024
 
 
@@ -97,8 +99,11 @@ class SkillsService:
         """Boxer #2/#3: bound caller-controlled metadata (reason/notes/session).
 
         The skill *body* is size-gated in ``store/skill.py``; the audit/runs
-        metadata was not, and the audit trail is never pruned, so an uncapped
-        field is a disk-exhaustion DoS. Reject oversized values up front.
+        metadata was not. Audit records are retained per retention knobs that
+        default to unlimited (``MCP_SKILLS_AUDIT_KEEP_DAYS`` /
+        ``MCP_SKILLS_PROPOSAL_KEEP_DAYS``; positive values are an explicit
+        operator decision), so without this bound an oversized field is a
+        disk-exhaustion DoS. Reject oversized values up front.
         """
         for name, value in fields.items():
             if not value:

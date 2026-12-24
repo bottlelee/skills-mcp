@@ -136,13 +136,16 @@ restorable.
 | `MCP_SKILLS_PROJECT_SLUG` | unset | sqlite: project slug (unset → project disabled) |
 | `MCP_SKILLS_HISTORY_LIMIT` | `10` | versions kept per skill |
 | `MCP_SKILLS_PROPOSAL_TTL_HOURS` | `24` | proposal TTL |
-| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `14` | terminal-proposal GC retention |
+| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `0` | terminal-proposal GC retention (`0` = unlimited) |
+| `MCP_SKILLS_AUDIT_KEEP_DAYS` | `0` | audit-record GC retention (`0` = unlimited) |
 | `MCP_SKILLS_RUNS_LIMIT` | `200` | runs kept per skill |
 | `MCP_SKILLS_MAX_SKILLS_PER_SCOPE` | `50` | active-skill cap per scope (`0` = unlimited) |
 | `MCP_SKILLS_STALE_DAYS` | `90` | `stale` signal threshold |
 | `MCP_SKILLS_ARCHIVE_KEEP_DAYS` | `180` | archive GC retention (`0` = unlimited) |
 | `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP listen port |
 | `MCP_SKILLS_HTTP_TOKEN` | unset | optional Bearer token |
+
+Retention knobs (`MCP_SKILLS_PROPOSAL_KEEP_DAYS`, `MCP_SKILLS_AUDIT_KEEP_DAYS`) are knob-controlled and default to unlimited (`0`): with the shipped defaults, GC prunes nothing regardless of record age. Deviation declaration (ships with this knob documentation; contracts §4 item 2): setting a positive retention value knowingly deviates from Constitution Principle II's permanent-retention guarantee and constitutes an explicit operator decision — the constitution text is not amended, and positive values resume the established age-cutoff GC semantics unchanged. C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
 
 ## Entry modes (one codebase, three transports)
 

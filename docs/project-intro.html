@@ -366,14 +366,14 @@ archived  (key, scope, skill_id, content, version, created, updated,
     <li><strong>内容 hash 双基准</strong>：<code>base_sha256</code>（提案时当前存档）与 <code>content_sha256</code>（提案目标），均算 canonical 字节。apply 时复查：skill 在提案后被改过 → <code>PROPOSAL_STALE</code>，必须重新 propose。</li>
     <li><strong>create / move / restore 目标 slug 已存在</strong> → 同样 <code>PROPOSAL_STALE</strong>（并发抢注防护）。</li>
     <li>同一 skill 允许多个 pending 提案并存；apply 一个后其余自动转 <code>invalidated</code> 并在返回中列出（agent 需知会用户）。</li>
-    <li>终态提案保留 14 天供抽查，超过后 GC 并写 <code>op=prune</code> 审计（<code>expired</code> 是 lazy 态，读取时判定，无后台进程）。</li>
+    <li>终态提案的保留天数由 <code>MCP_SKILLS_PROPOSAL_KEEP_DAYS</code> knob 调控，默认 <code>0</code> = 不限（全部可抽查）；操作员显式设正值后才按年龄 GC（超过者移除并写 <code>op=prune</code> 审计）。<code>expired</code> 是 lazy 态，读取时判定，无后台进程。</li>
   </ul>
 
   <h3>审批的纵深防御（三层）</h3>
   <div class="def">
     <div class="def-layer dl1"><span class="lvl">第 1 层 · 硬拦截</span><div><h4>client 端 tool approval</h4><p>MCP 协议没有「敏感 tool」标记，因此 README 醒目要求：接入任何 client 时必须把 <code>mcp__skills__apply_skill_change</code> 配为「需用户批准」。即使 agent 被误导跳过展示步骤，apply 仍会被 client 的批准对话框拦下。这是唯一的<em>强制</em>层。</p></div></div>
     <div class="def-layer dl2"><span class="lvl">第 2 层 · 流程约束</span><div><h4>两段式 + instructions</h4><p>propose 物理上不写入；instructions 与 apply 的 tool description 都写明「仅在用户已看到 diff 并明确同意后调用」；diff 必须<strong>完整</strong>展示（含 warnings 与 merge_candidates）。</p></div></div>
-    <div class="def-layer dl3"><span class="lvl">第 3 层 · 兜底</span><div><h4>审计链 audit.jsonl</h4><p>每笔 apply / discard / prune 全量记录 proposal id、action、reason、session、invalidated 列表；提案文件永久保留 reason 与 diff——用户可随时抽查「agent 到底改了什么、为什么」。</p></div></div>
+    <div class="def-layer dl3"><span class="lvl">第 3 层 · 兜底</span><div><h4>审计链 audit.jsonl</h4><p>每笔 apply / discard / prune 全量记录 proposal id、action、reason、session、invalidated 列表；保留天数由 retention knobs 调控（默认不限，正值属操作员明确决策）——用户可随时抽查「agent 到底改了什么、为什么」。</p></div></div>
   </div>
 
   <h3>写入前的校验与安全</h3>
@@ -448,11 +448,11 @@ archived  (key, scope, skill_id, content, version, created, updated,
       <tr><td>history / versions</td><td>各 10</td><td>FIFO prune，prune 写审计</td></tr>
       <tr><td>runs</td><td>每 skill 200 条</td><td>ring buffer（双后端观察行为一致）</td></tr>
       <tr><td>提案 TTL</td><td>24h</td><td>lazy 过期，读取时判定</td></tr>
-      <tr><td>终态提案</td><td>保留 14 天</td><td>GC + <code>op=prune</code> 审计</td></tr>
+      <tr><td>终态提案</td><td>默认不限（<code>MCP_SKILLS_PROPOSAL_KEEP_DAYS</code>，0 = unlimited）</td><td>正值才 GC + <code>op=prune</code> 审计</td></tr>
       <tr><td>archive</td><td>默认保留 180 天</td><td>delete = 软删；restore 还原为新版本（超期 → <code>ARCHIVE_NOT_FOUND</code>）；超期快照由 GC 清除 + <code>op=prune</code> 审计；<strong>无硬删</strong></td></tr>
     </table></div></div>
   </div>
-  <div class="callout ok"><strong>「只留 10 个」的逃生门：</strong>local 模式是纯文本目录，用户对 skills 目录自行 <code>git init</code> 即获得无限历史；SQLite 中内容也是 TEXT，可整体导出为 markdown。删不掉的永远是「发生过什么」——审计链永久存在。</div>
+  <div class="callout ok"><strong>「只留 10 个」的逃生门：</strong>local 模式是纯文本目录，用户对 skills 目录自行 <code>git init</code> 即获得无限历史；SQLite 中内容也是 TEXT，可整体导出为 markdown。默认配置下删不掉的正是「发生过什么」——审计与终态提案记录默认不限期留存（<code>MCP_SKILLS_AUDIT_KEEP_DAYS</code> / <code>MCP_SKILLS_PROPOSAL_KEEP_DAYS</code> knob 调控；正值属操作员明确决策），回查能力始终在手。</div>
 </section>
 
 <section id="s9">
@@ -722,7 +722,8 @@ make build-offline  # 离线正式 image（本环境部署以此为准）</code>
     <tr><td><code>MCP_SKILLS_PROJECT_SLUG</code></td><td>未设置（project 禁用）</td><td>sqlite 模式：project 标识（slug，非路径）</td></tr>
     <tr><td><code>MCP_SKILLS_HISTORY_LIMIT</code></td><td><code>10</code></td><td>每 skill 保留版本数</td></tr>
     <tr><td><code>MCP_SKILLS_PROPOSAL_TTL_HOURS</code></td><td><code>24</code></td><td>提案过期时间</td></tr>
-    <tr><td><code>MCP_SKILLS_PROPOSAL_KEEP_DAYS</code></td><td><code>14</code></td><td>终态提案保留天数（GC）</td></tr>
+    <tr><td><code>MCP_SKILLS_PROPOSAL_KEEP_DAYS</code></td><td><code>0</code></td><td>终态提案保留天数（GC，0=不限）</td></tr>
+    <tr><td><code>MCP_SKILLS_AUDIT_KEEP_DAYS</code></td><td><code>0</code></td><td>审计记录保留天数（GC，0=不限）</td></tr>
     <tr><td><code>MCP_SKILLS_RUNS_LIMIT</code></td><td><code>200</code></td><td>每 skill 保留执行记录数</td></tr>
     <tr><td><code>MCP_SKILLS_MAX_SKILLS_PER_SCOPE</code></td><td><code>50</code></td><td>每 scope active skill 上限（0=不限；§3.10）</td></tr>
     <tr><td><code>MCP_SKILLS_STALE_DAYS</code></td><td><code>90</code></td><td>stale 信号阈值（last_run 距今天数；§3.10）</td></tr>
