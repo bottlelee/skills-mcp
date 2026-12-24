@@ -450,3 +450,90 @@ dash-clause 句尾「…no GC logic change for the default path」之後追加 b
 12. **Coverage reconciliation duty**：見上方基準区——plan coverage map ↔本清単双向核对，両方向缺口各按其規則处置。
 
 > **Frozen declaration v2.0**：本清単＝triage-r5 freeze 版；構成＝Frozen register v1.0 處置表（A）＋r4 delta（B）＋RQ 處置与 deliverables 総清単（C）＋引用承載（C-11）。每項增補皆有 ledger 出处（r3 register／r4 routing table／r5 裁決行），非 silent expansion——不構成 register amendment；r4 F-P3 特别裁決先例适用。tasks subagent 不得新增超出本清単之 binding deliverable——發現必要時 halt 回 orchestrator 走 register amendment 流程。tasks dispatch 前置条件＝RQ-1/RQ-2 micro-pass commit 落地＋驗收四条通過。
+
+## Round: boxer-check-tasks r1 → triage-r6（2026-12-24，tasks 產物裁決；HYPERDRIVE ON，向用戶提問＝0）
+
+> 取證基點（全部實讀複核 working tree @HEAD `2811118`、tasks.md clean、本 subagent 零 git 寫操作、唯一寫作物＝本檔 append。PREFIX 基線：append 前 452 行、md5 `e08f855fbd0b01e5a84c7160e5466c37`、快照 /tmp/opencode/triage-baseline-r6.md）：
+> **F1錨點核驗**：T037（L235–237）「KeyError 炸批不再現」＋UV-R2a discretion 句俱在，但全任務無 injection counter／交錯發生性斷言、無 anti-skip；T032（L213–215）race harness 存在而無 barrier/overlap-required 條款；順序腿 T031 對 count-inside-boundary atomicity 零覆蓋 ⇒ race leg ＝ D-01 核心不变量唯一实证，boxer 前提屬實。文档自帶反例標準核驗：T050 L327 "SKIP-WITH-REASON (never silent-pass)" ✓；T025 State-A（L161）"demonstrates … deadlock-free ⇒ ship State A" 無 contention-occurrence 前提 ⇒ vacuous-green 面確認。
+> **F2錨點核驗**：T058 acceptance（L385）＝自由文本「mutation description, red-test names, restore confirmation」，零 artifact 要求；§Removal-Probe Evidence 表（L490–498）五列 a–f 全 _pending_、restore 後零 trace ⇒「跑过 vs 编造」下游不可区別屬實。T057＝trigger→test mapping（非 probes）、T062 inclusion 僅「removal-probe round evidenced」無真偽机制——両側承認 boxer 描述。冻結義務錨：r3 register #15 驗收「container gate 實跑一輪」＋r5 v2.0 A-#15「tasks-owned…実跑一輪」⇒ 声明式完成＝對 frozen obligation 静默降级，成立。
+> **RQ closure 取證（FP-R2L1/L2 封账用）**：commit `eb237f0` 三契約檔 in-place（各 1+/1−）；本輪複驗 `grep -rnF '\"' specs/003-boxer-hardening/contracts/*.md` ＝零命中（exit=1）——r5 驗收条①成立；条②–④由 orchestrator 隨 eb237f0 diff 記録、T001 kickoff gate 継続承載。
+> **Obs①取证**：contracts/proposal-lifecycle-contracts.md L58＝"list and set passes" vs tasks.md T036 L231 "(contract verbatim)" 標籤下 "list-and-set passes"——一連字符改述；grep 全庫確認該字串零 machine-matchable 消費者 ⇒ boxer 非缺陷判定成立。
+> **Obs②取证**：boxer 引用之「test_us2 L167–182」実錨＝tests/integration/test_us2_propose_apply.py::`test_applying_one_invalidates_siblings`（L165–182，斷言 p2 invalidated）——UPDATE action 有具名錨點；其余五 action 於 SC-001 Trigger Map（tasks.md L586–598）確無 per-action invalidation 列 ⇒ depend-on-unseen 屬實。
+> **指紋台賬核對**：r1–r5 全部指紋行（H/M/MO/UV/R2-*/R3-F01/FP-P1–P8/FP-R2L1/L2）通読比對——F1/F2 與任一既存行 Target、根因皆不相交；逐条論証見下表。M5/MO1/UV3 tasks 層零復活 independently re-confirmed：T009/T017 承載 FR-001/FR-002 identical-semantics＋D-14 fail-closed（L81–83/L115–117）、T008＝SC-013 anchor 落点（L77–79）、T040/T041＋DR-R3F01 verbatim＝UV3/R3-F01 承載（L259–265）——boxer 摘要吻合。
+
+### 指紋方案増補與 matching 裁決（r6；上文歷史表不改寫，本節為準）
+
+| ID | 指紋描述符（正規化 Target＋根因） | r6 matching 裁決 |
+|----|-----------------------------------|------------------|
+| **FP-T1**（boxer id F1） | `tasks.md#T037 + tasks.md#T032 + tasks.md#T025(State-A)` — **concurrency-test-efficacy-unspecified**：並発/故障注入類驗收無 harness efficacy 判定標準（無 contention-occurrence assertion、無 anti-skip、無 injection contract）→ 零注入/零交錯平凡成立、vacuous-green；cap TOCTOU 与 GC-vs-batch KeyError class 交付後処回归盲区 | **新指紋，strike=1**。non-recurrence 独立核対（boxer 主張採納＋triage 自証）：①vs **UV-a**——彼＝sqlite count+insert 事務辺界確認（route@plan、D-01 resolved），Target/根因全異；非復発。②vs **R2-H1**——家族隣接（「硬化保証無可紅実証承載」）但 Target 不相交：R2-H1＝spec 層 FR-023 preservation 保證零験收覆蓋（SC Absent → 補 numbered SC＋可紅条款，已 CLOSED@r3）；本条＝tasks 層測試 efficacy 標準欠如——T037/T032 **已対准正確不变量**、欠的是 harness 自証実際行使。根因關鍵詞 coverage-absent vs efficacy-unspecified ⇒ 非同一指紋；**亦不判「同類缺口」**：R2-H1 downstream-of 旗標之同类措辭＝「硬化保証無紅測試」，本条有紅測試目標、欠 vacuous-pass 防御 ⇒ 不触發「系統性復発升請用戶」。③vs **MO1**——虚假交叉引用（false claim）成分不存在；非復発。Matcher keyword：`concurrency-test-efficacy-unspecified`——同類並発証明 efficacy 判定欠如再発按本指紋計数。**Remediation 性質核験**：三条款皆為既凍結 C-1/C-7/U-1 範囲内測試的 acceptance 収緊、零新增 binding deliverable；標準源＝文档自帶反例慣例（T050/SC-008）⇒ 内部一貫性補完、**不構成 register amendment**（r4 F-P3 先例： enforcement/収紧既存承諾≠範囲拡張）。UV-R2a 兼容核験：statement-level lock order 仍自由、「交錯之発生」非自由——boxer 条款②明文維持、與 r5 裁決無衝突。 |
+| **FP-T2**（boxer id F2） | `tasks.md#T058 × tasks.md#§Removal-Probe-Evidence-表` — **probe-evidence-not-falsifiable**：probe mutation restore 後零 trace、evidence block 可自由文本填満 → 「跑過」与「編造」下游不可区別；SC-011–014 falsifiability clause（本 feature 可焼死性唯一机制）可無声出廠為不可証偽種子；C-6 frozen 験收（「実跑一輪」）声明式完成＝静默降级 | **新指紋，strike=1**。non-recurrence 独立核対：①vs **MO1**——彼＝spec 層虚声称（honesty/false-claim）、本条＝evidence-block verifiability 机制欠如；Target/根因皆異 ⇒ 非復発；家族隣接仅共享「下游誠実性」功課。②vs **FP-R2L2**——彼＝規範 prose escape artifact byte-unfaithful（該 matcher 明文限定規範文字位点）、根因全異 ⇒ 非復発；唯一相関＝「消費者需可験証忠実 bytes」広義功課。③**Blast-radius 附記**：probe (e)＝SC-014/DR-R3F01 唯一可焼死承載——FP-T2 盲区同時為 R3-F01 系統性家族開verification層回归 blind spot（family-flag 聯動記録；不主張其為該家族 member）。**Remediation 性質核験**：evidence block 三 artifact＋reviewer contract＝frozen #15「実跑」義務之 enforcement semantics、零新 deliverable class ⇒ 非 register amendment（r4 F-P3 先例同用）。 |
+
+### r6 裁決行（append-only；closure 以新行記録、不改寫歴史行）
+
+```
+日期        | stage                | fingerprint      | verdict
+2026-12-24 | boxer-check-tasks-r1 | FP-T1            | strike=1（新指紋，matching 見上表）必修 fix_now@tasks-r2 — MEDIUM。採 boxer remediation production-ready 原文；映射定稿：条款①→T037＋T032 acceptance 追加、条款②（injection contract）併入 T037 追加文、条款③→T025 State-A efficacy gate ＋ Standing-rule 7 一般化。邊界＝下方 P1–P4；spec/plan gate CLOSED 不 reopen（上游 substance D-01/lifecycle §3 guard obligation 既存，缺陷根在 tasks 起草層）。
+2026-12-24 | boxer-check-tasks-r1 | FP-T2            | strike=1（新指紋）必修 fix_now@tasks-r2 — MEDIUM。採 boxer remediation 原文：evidence 每行三 artifact＋reviewer contract；收口点＝T058 acceptance（P6）＋§Removal-Probe Evidence block（P5）。C-6 冻結語義維持、零降级、零新 deliverable。
+2026-12-24 | boxer-check-tasks-r1 | O-①(no-fp)       | 記録不阻塞 — 維持 boxer 非缺陷判定：contract L58 "list and set" vs T036 "(contract verbatim)" 下 "list-and-set" 一連字符改述；grep 零 machine-matchable 消費者 ⇒ 不构成 FP-R2L2 類缺陷（彼指纹明文限定 escape artifact／規範文字位点）。**不併入 tasks-r2**：无价值改动反成 r6 gate byte-compare 基準下之未列挙 drift。
+2026-12-24 | boxer-check-tasks-r1 | O-②(no-fp)       | split — 裁決＝tasks-r2 加 note（P7 depend-on-unseen implement 確認項），register amendment 路僅留為後続出口。理由：C-10b 先例（implement-phase notes with named clause origins）為既存 pattern；ledger provenance 齊備（boxer Obs②＋r3 register #2 UV-b closure＋lifecycle §4 Ordering row）⇒ 零新 binding deliverable、非 silent expansion。实現期若証実需 named per-action guard → halt-report 走 register amendment（維持 boxer 出口措辭）。
+2026-12-24 | boxer-check-tasks-r1 | O-③(no-fp)       | 記録不阻塞 — T001 grep gate kickoff-only 為設計如此：基線自検＋audit tests（T022/T051 Permanent gate members）間接兜底 doc drift；維持 boxer 可接受判定、無動作項。
+2026-12-24 | boxer-check-tasks-r1 | O-④(no-fp)       | 記録不阻塞 — T025 State-B lazy fallback 合法性（A5 discretion＋local.py L551–563 実体錨）維持；FP-T1 条款③ efficacy gate 仅收縮 **State-A 声称**門檻、State-B 出口完好無損。
+2026-12-24 | boxer-check-tasks-r1 | U-A(no-fp)       | route@implement — 容器門 runtime 未執行＝by design（tasks 層不産運行証拠；Principle I）；実跑由 T062 sole verdict 承載。
+2026-12-24 | boxer-check-tasks-r1 | U-B(no-fp)       | route@boxer-check-tasks-r2-gate（＋本輪 spot-audit 記録）— coverage ledger cell-level exhaustive audit：triage 本輪抽験 A/B/C 三表 ≥8 cell（FR-001/FR-013/SC-006/SC-014/C-1/C-6/C-7/C-12 等）零 orphan、映射与任務本文一致；全量復核属 tasks-r2 diff 後 re-review gate 職責、無独立動作項。
+2026-12-24 | boxer-check-tasks-r1 | U-C(no-fp)       | route@implement(T042) — data-model §5 restore-lifecycle-honesty 語義深度由 T042 承載（tasks.md L267–268 出处指該段✓）；無 tasks-r2 義務。
+2026-12-24 | boxer-check-tasks-r1 | U-D(no-fp)       | route@implement(T060) — quickstart §5/§6/§9 walk＝T060 "execute the full quickstart.md §1–§9 validation walk"（L391✓） implement 期全量承載；本輪錨点級核対已足。
+2026-12-24 | boxer-check-tasks-r1 | FP-R2L1          | CLOSED@r5-micro-pass — RQ-1 限定句 landed（commit eb237f0、三契約檔各 1+/1−）；T001 implement kickoff gate 継続承載 re-grep。strike=1 歴史行依 append-only 保留、closure 以本行記録。
+2026-12-24 | boxer-check-tasks-r1 | FP-R2L2          | CLOSED@r5-micro-pass — RQ-2a/2b 去反斜線 landed 同 commit；本輪複驗 grep -rnF '\"' contracts/*.md ＝零命中（r5 験収条①成立）。同上。
+```
+
+### 本輪裁決匯總（r6）
+
+- **Action**: `rework:tasks`（round 2）。findings=[FP-T1 fix_now@tasks-r2, FP-T2 fix_now@tasks-r2]；Observations②→note@tasks-r2（P7）、①③④記録不阻塞；Unverified U-A–U-D 路由如上。Dismissed: 0。**默认不 reopen plan/spec、本輪無強理由推翻**：F1/F2 根因皆在 tasks 起草層 acceptance/evidence 文本，上游 substance（D-01 atomicity、lifecycle §3 guard obligation、r3 register #15「実跑一輪」）早已凍結在案；boxer remediation Target 亦仅 tasks.md——gate CLOSED 維持。
+- **fix_now@tasks-r2 路由確認**：boxer 両条 remediation production-ready（三条款 efficacy text＋三 artifact＋reviewer contract），triage 独立核対其 non-recurrence 主張後採納；修復面＝tasks subagent 起草職権内収緊（零新 deliverable class）→ 无需 orchestrator 以上升路由。
+- ** Strike 現況終態**（快照表；歴史行不改寫、本節為準）：
+
+| 指紋 | strike | 状態 |
+|------|--------|------|
+| H1・H2(mandate)・M1–M4・MO2・R2-H1・R2-M1 | 各 1 | CLOSED（r2/r3 gate；不变） |
+| **M5**・**MO1**・**UV3** | **2（history）** | CLOSED@r3-gate——tasks 層零復活由 r6 independently re-confirmed（T009/T017 fail-closed verbatim、T008 SC-013 anchor、T040/T041 DR-R3F01 verbatim）；**警戒保留至 implement 終験**、任何復発＝strike 3 → halt＋請示用戶 |
+| R3-F01 | 1 | stored/routed（C-4→T041；#12 note→Notes ✓）——family flag 有効；FP-T2 blind-spot 聯動已記録 |
+| UV4・UV5 | 各 1 | route@implement（T050 観察項）／CLOSED@plan D-15（不变） |
+| FP-P1～FP-P8 | 各 1 | CLOSED@plan-r2-gate——封账维持；implement 期同指紋再報→ Strike=2 |
+| **FP-R2L1・FP-R2L2** | 各 1 | **CLOSED@r5-micro-pass（本輪封账）**——eb237f0 landed＋grep 零命中複験；T001 kickoff gate 継続承載 |
+| **FP-T1・FP-T2** | **各 1（new）** | fix_now@tasks-r2（P1–P4／P5–P6）；r6 起賬 |
+
+- **三振確認行**：**NO THREE-STRIKE**——本輪两条新起賬皆 strike=1，全台賬無任何指紋達第三次出現；M5/MO1/UV3 保持 strike=2 history、tasks 層零復活実証。`rework:tasks` 照常推進、無需請示用戶（三振例外未触発）。
+
+### tasks-r2 必修範圍（production-ready patch 邊界清单——orchestrator 原样注入 revise subagent）
+
+> **禁改清单（沿用 v2.0）**：spec.md、quickstart.md、constitution、src/、contracts/*.md、plan.md、research.md、data-model.md、triage-log.md——全部 patch 只落 tasks.md。T058 body L383「evidence recorded in §Removal-Probe Evidence below」句**不改**（収口点＝acceptance＋evidence block，最小 diff）；T062/T057 本文零触碰（reviewer contract 経 T062 既有 inclusion 句搭橋）。行号基準＝HEAD `2811118`。
+
+**P1（FP-T1・条款①＋②）— T037 験收行（L237）句尾追加**：
+- old-context：`  - 验收: injected-race scenario green in-container; a regression reintroducing unlocked GC or KeyError-on-vanished-record turns this red.`
+- 追加原文（接於该行末、同一行内）：` Harness efficacy proof required (triage-r6 · boxer-check-tasks r1 F1-①/②): assert IN-TEST — via an injection counter — that the injected GC delete/marking pass actually fired exactly once mid-pass of the guarded window (e.g., inside the \`_invalidate_siblings\` list→set span) before end-state assertions are meaningful; a zero-injection run FAILS, never passes. Injection must fire exactly once inside the guarded window via a deterministic hook — statement-level lock order remains implement discretion per triage-r5 UV-R2a; the *occurrence* of interleaving is not discretionary. Record iteration count in implement notes. No skip/skipif markers permitted on this module.`
+
+**P2（FP-T1・条款①）— T032 験收行（L215）句尾追加**：
+- old-context：`  - 验收: exactly-N invariant holds under concurrency on BOTH backends (local via scope flock across count+writes; sqlite via single BEGIN IMMEDIATE — the unresolved-count is computed INSIDE the boundary, never pre-computed outside); rejection stores nothing, including half companion sets.`
+- 追加原文（同行末）：` Harness efficacy proof required (triage-r6 · boxer-check-tasks r1 F1-①): barrier-synchronized trials — assert IN-TEST that concurrent propose attempts actually overlapped inside the count/insert window before end-state assertions are meaningful; a zero-overlap or serialized run FAILS, never passes. Record iteration/trial counts in implement notes. No skip/skipif markers permitted on this module.`
+
+**P3（FP-T1・条款③）— T025 験收行（L163）句尾追加**：
+- old-context：`  - 验收: exactly one state demonstrably shipped at the gate run; SC-005 assertion recorded in implement notes.`
+- 追加原文（同行末）：` State-A efficacy gate (triage-r6 · boxer-check-tasks r1 F1-③): a deadlock-free/loss-free claim (State A) requires an IN-TEST contention-occurrence assertion — e.g., counter/barrier proof that appends were actually attempted while the GC rewrite window was open; without it, ONLY State B may ship. No skip/skipif markers on this module.`
+
+**P4（FP-T1・条款③一般化）— Notes §Standing rules 新増第 7 条**（挿於現行第 6 条之後、`### Implement-phase notes with named clause origins` 標題之前）：
+- old-context錨点：standing rule 6（L477，以「…already honestly scoped at spec L271 out-of-scope note).」収尾）与其後空行＋小節標題。
+- 新行原文：`7. **Concurrency-test efficacy rule (triage-r6 · boxer-check-tasks r1 F1-③)**: every test whose evidentiary value depends on real contention occurring inside a guarded window must prove contention-occurrence in-test (injection counter / barrier-synchronized trials) before its end-state assertions count; zero-injection/zero-overlap runs FAIL, never pass; no skip/skipif markers. Instantiated at T037/T032/T025 per their acceptance text; any future concurrency-proving task inherits this rule.`
+
+**P5（FP-T2）— §Removal-Probe Evidence 三区 mechanical patch**：
+- (i) **intro 行（L490）整行替换**。old：`**§Removal-Probe Evidence (T058)** — one line per probe: mutation → expected-red test(s) → observed red? → restored?:`　new：`**§Removal-Probe Evidence (T058)** — one line per probe, each row carrying THREE falsifiable artifacts filled at run time (triage-r6 · boxer-check-tasks r1 F2): **(1)** the exact unified diff of the mutation, re-appliable verbatim; **(2)** the mapped test's pytest failure excerpt under make-test conditions (test id + failing assertion line); **(3)** post-restore confirmation that \`git status --porcelain\` is empty. Reviewer contract: any row may be re-executed verbatim by re-applying its recorded diff — a non-reproducible or fabricated row fails the T062 delivery review:`
+- (ii) **表頭＋分隔行（L491–492）替換為六列**。old：`| # | Mutation | Mapped seeded tests | Result | Restore confirmed |`／`|---|----------|--------------------|--------|-------------------|`　new：`| # | Mutation (record exact unified diff — re-appliable verbatim) | Mapped seeded tests | pytest failure excerpt (test id + assertion line) | Result | Restore confirmed (+ empty \`git status --porcelain\`) |`／`|---|----------|--------------------|------------------------|--------|-------------------|`
+- (iii) **数据行 a–f（L493–498）各挿一格**：在 "Mapped seeded tests" 单元格与其後第一個 `_pending_` 之間插入一個 ` _pending_ | `——六行全部維持六列、既有单元格内容零改動。
+
+**P6（FP-T2）— T058 験收行（L385）整行替换**。old：`  - 验收: six probes each evidenced (mutation description, red-test names, restore confirmation); zero probe mutations in any commit.`　new：`  - 验收: six probes each evidenced with all three falsifiable artifacts per §Removal-Probe Evidence — exact re-appliable mutation diff, mapped-test pytest failure excerpt (test id + assertion line), post-restore empty \`git status --porcelain\`; zero probe mutations in any commit. Reviewer contract applies: a non-reproducible or fabricated row fails the T062 delivery review.`
+
+**P7（O-②裁決落地）— Notes §Implement-phase notes 新増 bullet**（挿於 UV-R2a bullet 之後、Optional full-scale sanity script bullet 之前）：
+- 原文：`- **Per-action invalidation confirmation — depend-on-unseen (triage-r6 · boxer-check-tasks r1 Observations #2)**: T028 moves the single \`_invalidate_siblings\` call site to AFTER a successful \`_do_apply\`; during implement, code-walk-confirm that all six actions trigger invalidation unconditionally post-success at that one call site (lifecycle §4 Ordering-row invariant; UV-b per-path verification CLOSED@plan — triage-log r3 register #2). Today's named anchor covers the UPDATE action only (tests/integration/test_us2_propose_apply.py::test_applying_one_invalidates_siblings L165–182); the remaining five actions have no per-action guard in the SC-001 Trigger Map. If implement finds a named per-action guard necessary, halt-report and route via register amendment — do NOT silently add binding deliverables (frozen v2.0 boundary).`
+
+**験收（revise 自検 → orchestrator git-diff 核対、随 r6 re-review gate）**：(1) 全部改動仅落 tasks.md、禁改清单零触碰；(2) P1/P2/P3 追加段＋P4 第 7 条与本節 supplied text character-identical（joint punctuation 可最小演繹）；(3) §Removal-Probe Evidence：intro 含三 artifact＋reviewer contract 句原文、表六列且 a–f 全六列、両个既有锚点語句（T058 body L383 evidence-recorded 句／T062 inclusion 句）零改動；(4) T058 acceptance 点名全部三 artifact＋reviewer contract；(5) P7 note 落位正確且含両個 provenance 錨（test_us2_propose_apply.py::test_applying_one_invalidates_siblings／triage-log r3 register #2）；(6) diff numstat 逐檔回報 orchestrator——預期僅 tasks.md 一檔；任何第二处改動＝drift → 新 finding 登録（非復発）。
+
+> **Frozen declaration 一致性**：P1–P7 全部為 triage-r6 裁決之 tasks 層 acceptance/evidence/note 収緊，每項皆有 ledger 出处（boxer-check-tasks r1 F1/F2/Obs②＋r3 register #15＋r4 F-P3 enforcement 先例），零新 binding deliverable、零範囲拡張——不構成 register amendment；frozen v2.0 C-0～C-12 原样有効。tasks-r2 revise 完成後由 orchestrator dispatch boxer-check-tasks r2 gate（復審対象＝本七 patch＋r6 re-review 職責含 U-B 全量 cell audit）。
