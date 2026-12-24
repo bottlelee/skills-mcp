@@ -311,3 +311,142 @@
 | U-1／U-2／U-4 | implement／tasks | 如上路由表——三項皆入 tasks deliverables 追蹤，非 follow-up batch |
 
 > **Frozen 聲明沿用**：r4 八 patch 全部為 triage-r4 裁決之文字層修補（限定/操作化/证据诚实記錄），無新增 binding deliverable、無範圍擴張——不构成 register amendment；frozen v1.0 十五項及其驗收條件原样有效。plan-round2 revise 完成後由 orchestrator dispatch boxer-check-plan r2 gate。
+
+## Round: boxer-check-plan r2 → triage-r5（2026-12-24，plan gate closure 轻量登録裁決；HYPERDRIVE ON，向用戶提問＝0）
+
+> 取證基點（全部實讀複核 working tree @HEAD `0e10feb`；本 subagent 零 git 寫操作、唯一寫作物＝本檔 append。PREFIX 基線：append 前 313 行、md5 `143990462dc87e9e51bc587efec4b52e`）：
+> **F-R5a**（R2-L1 縫確認）：lifecycle contracts §5 Defaults row L47 dash-clause「GC `keep_days==0` early-return already exists both backends — no GC logic change for the default path」實讀在；§2 L15 formula 無條件（marking duty 無 retention 前提）；§6 L58 Patch E pin「**Marking runs independently of retention knobs** — a `keep_days==0` early return gates pruning only, never FR-009 expired-marking」intact → 殘句 vs marking-always 縫成立。HEAD 源碼複核：local.py `gc_expired_proposals`（def L494、L495 起 early-return）與 sqlite.py 同名函數（def L487）皆 `keep_days==0 → return 0` 且對 pending **零 expired-marking**（local 只 unlink 非 pending；sqlite 只 DELETE `status != 'pending'`）⇒ shipped defaults（0/0）下 GC 永不 mark＝exploit 前提屬實；binding hierarchy（§2 無條件公式＋§6 pin＋r4 clarification）可正確解歧 → 採 boxer LOW 不升 MEDIUM。
+> **F-R5b**（R2-L2 字節實證）：`\"` 偽影精確命中 contracts 兩行——dependency-validation.md L55（``str(fm.get(\"description\") or \"\")`` 內含 4 個 `\"`）與 error-and-config-contracts.md L11（field-set pin ``error:\"PENDING_CAP_REACHED\"`` 內含 2 個 `\"`）；源碼 local.py restore region（L477–478）實字節為 plain quotes 無反斜線 ⇒ byte-unfaithful 確認。**上游歸因實證**：本台賬 L267/L291（r4 production-ready 文字）自身即含 `\"`——revise r013 奉命逐字正確（runs.jsonl r013 notes②已如实記錄「照錄轉義偽影…一行 follow-up 可正規化」），上游 owner＝triage r4 ledger text 本身。**邊界排除**：boxer-findings.md L48 `['\"]?` 為 regex character-class 的合法寫法且屬 specify-era 舊產物；hyperdrive-state.md L9/L10 之 `\"` 為對 finding 的描述性引用——均非 contract 規範文字，不入 RQ-2。
+> **F-R5c**（gate 狀態核對）：hyperdrive-state.md＋runs.jsonl 交叉核對——r013 plan-revise commit `5317a5e` patches A–H 逐字落地（台账錨點全命中、DR-R3F01 blockquote md5 兩 commit 相同、A9 identifier 只增不減）；r014 boxer-check-plan round 2 verdict＝**gate PASS → tasks**。本節為 gate PASS 後之轻量登録收條：FP-P1~P8 封账、R2-L1/L2 matching＋路由、tasks dispatch 输入冻结 v2.0。plan 產物默认不 reopen（两条均 LOW、boxer 已供 production-ready remediation）。
+
+### boxer r2 gate PASS 記録 ＋ FP-P1~P8 封账
+
+- **Gate**：boxer-check-plan round 2（r014）verdict＝PASS。FP-P1~P8 **8/8 CLOSED、零 recurrence、零 strike 升級**——逐条 closure 经 boxer 独立验证（台账 A–H production-ready ↔ HEAD 程序化逐字比对 20 条引句全扫＋源码取证双实证）。
+- **封账裁決**：FP-P1～FP-P8 全部标記 **CLOSED@plan-r2-gate**；strike=1 歷史行依 append-only 保留不改寫（Constitution III）——closure 以本節新行記録。r4 register delta「FP-P1～P8 closure 追蹤 | plan-r2 gate」行随本節結清；implement 階段若再報八條中任何一条同 Target 同根因 → 對應指紋 strike=2（警戒隨 tasks/implement  Carry-Forward）。
+- **M5/MO1/UV3**：boxer r2 plan 層零復活 independently re-confirmed（FR-013 L188 closure 逐字 intact、SC-014/SC-013 anchor untouched、D-14 fail-closed 未被攻擊）；strike=2 history 狀態不变、警戒保留至 implement 終驗。
+- **禁改清單零觸碰**：DR-R3F01 md5 `9f02b8…` 兩 commit 相同、A9 identifier 零改名、legacy-test「無断言」断言独立复验属實（r014 anchor）。
+
+### 指紋方案增補與 matching 裁決（r5；上文歷史表不改寫，本節為準）
+
+| ID | 指紋描述符（正規化 Target＋根因） | r5 matching 裁決 |
+|----|-----------------------------------|------------------|
+| **FP-R2L1**（boxer id R2-L1） | `contracts/proposal-lifecycle-contracts.md#§5-defaults-row-dash-clause × §6-patchE-marking-pin + §2-formula` — defaults-scoping-vs-unconditional-obligation：殘句「no GC logic change for the default path」在 shipped defaults（0/0）下誤導——偷懶实作者按 §5 字面把 FR-009 expired-marking 留在 early-return 之後 ⇒ default config 下 GC 永不 mark、FR-009 不合規且 cap-accounting 表面無感；根因＝文字層 scoping 誤述（非 lock discipline） | **新指紋，strike=1**。non-recurrence vs FP-P5：FP-P5 Target＝§2-L20/§6 write-discipline × gc/set_status 锁縫、remediation（Patch E lock pin）已逐字 closure 且 r2 gate byte-复验；本條 Target＝§5 defaults row 殘句、根因＝scoping 誤述，end-state failure mode 相異（FR-009 marking omission vs race torn/KeyError）。**Pre-exists since plan-r1 contract 撰寫**；boxer-check-plan-r2 首次登録。Matcher keyword：defaults-row-scoping-vs-binding-obligation——其他 row/clause 殘句與 binding obligation 矛盾之同類誤述再發按本指紋計數（本輪 closure 註記不计）。 |
+| **FP-R2L2**（boxer id R2-L2） | `contracts/dependency-validation.md#§5-operationalization-replica × contracts/error-and-config-contracts.md#§1.1-field-set-pin` — escape-artifact-byte-unfaithfulness：規範 prose 携帯 literal `\"`、与源碼字形（local.py L477–478 plain quotes）不符 → literal grep zero-hit 誤判 removal「不存在」＋copy-paste 進 test fixture 產生與 runtime 不符期望字串；根因＝上游台账文字（r4 triage-log L267/L291），revise 奉命逐字正確、非 revise 缺陷 | **新指紋，strike=1**（採 boxer 建議）。**上游 owner 如实記録＝triage r4 ledger text 本身**——本條為該上游 defect 的首次 honest 登録；台账歷史行不改寫（Constitution III），修正只落下游 contract bytes（RQ-2）＋本節 attribution。Matcher keyword：escape-artifact-in-normative-prose——其他規範文字位点再發 byte-unfaithful 偽影按本指紋計數；**ledger 歷史行命中不計 recurrence**（origin 記録、append-only 保護）。 |
+
+### r5 裁決行（append-only；closure 以新行記録、不改寫歷史行）
+
+```
+日期        | stage               | fingerprint      | verdict
+2026-12-24 | boxer-check-plan-r2 | FP-P1~FP-P8      | 封账：8/8 CLOSED@plan-r2-gate（boxer r2 逐条独立验证、零 recurrence 零 strike 升级；strike=1 歷史行依 append-only 保留）。追蹤行随本節結清；implement 階段同指紋再報→對應 FP-Px strike=2。
+2026-12-24 | boxer-check-plan-r2 | FP-R2L1          | strike=1（新指紋，matching 見上表）必修 fix_now — 路由 **plan quick touch-up RQ-1**（tasks dispatch 前、非 tasks doc-absorb；理由見路由裁決節）。採 boxer production-ready 限定句原文。LOW non-blocking gate；binding hierarchy 可解歧故不升 MEDIUM，但殘句為 tasks-drafting 期 live trap → dispatch 前即修。
+2026-12-24 | boxer-check-plan-r2 | FP-R2L2          | strike=1（新指紋；上游 owner＝r4 ledger text、honest attribution）必修 fix_now — 路由 **plan quick touch-up RQ-2**（tasks dispatch 前）。两行去反斜線 byte-level 修正。LOW non-blocking gate；test fixture 消費 contract 引用字串 → byte-faithful 為 tasks 產出正確性前提，故先修後 dispatch。
+```
+
+### 路由裁決：RQ-1/RQ-2＝plan quick touch-up（pre-tasks-dispatch）——理由＋production-ready 边界
+
+**裁決**：两條均 **quick-touch-up@plan、單一極小 revise pass、tasks dispatch 前完成**；不採 tasks doc-absorb。理由：
+1. **r4「LOW 同輪收編」先例適用**：两条皆 contract/normative text patch；defer 至 tasks 將迫使 tasks subagent grep-copy/draft 未經下游清洗的規範字串——R2-L2 尤為致命：test fixture 必 copy-paste contract 內引用的源码表達式，偽影未修則任務第一步即產出與 runtime byte-不符的期望字串（boxer exploit 原文）。
+2. **RQ-1＝live compliance trap**：§5 殘句正是 tasks 枚舉 FR-009 deliverable 時會引用的文字；dispatch 前修复使全部 downstream items 引用乾淨 contract text，不必携「小心 §5」caveat 入交付物。
+3. **零裁決空間 patch**：两条 remediation 皆 boxer r2 自供 production-ready 原文（限定句＋去反斜線），revise pass 無設計 discretion → re-burn 風險≈0；驗收＝對 supplied 边界 byte-compare，非新一輪 adversarial review。**diff 偏離 supplied 边界＝新 finding 登録（非 recurrence）**，orchestrator 按下方驗收式核對即可。
+4. **frozen declaration 一致性**（r4 F-P3 特别裁決先例）：限定句係 honest qualification（收縮範圍宣稱）、偽影正規化係 byte-fidelity correction——均零新增 binding deliverable、零範圍擴張 → 不构成 register amendment；v2.0 之增補全數有 ledger 出处，非 silent expansion。
+5. **gate PASS 審計链**：micro-pass 在 gate closure 記録内显名（本節＋hyperdrive-state 由 orchestrator 更新），commit id 入 runs.jsonl；boxer 不重烧的條件＝diff 與 supplied 文本 byte-一致——該條件可機械验证，故安全。
+
+**RQ-1 边界（FP-R2L1）— contracts/proposal-lifecycle-contracts.md §5 Defaults row（現行 L47）**：
+dash-clause 句尾「…no GC logic change for the default path」之後追加 boxer 原文限定句（joint punctuation 可最小演繹；建議附 provenance tag 供 matcher 追溯）：
+
+> "; the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs. (triage-r5 RQ-1 qualifier — boxer r2 R2-L1)"
+
+**RQ-2 边界（FP-R2L2）— 兩行去反斜線、零其他 byte change**：
+- **RQ-2a**：contracts/dependency-validation.md 現行 L55——inline-code replica ``str(fm.get(\"description\") or \"\")`` → 源碼字形 ``str(fm.get("description") or "")``（该处 4 個 `\"`→`"`；周围文字零改動）。
+- **RQ-2b**：contracts/error-and-config-contracts.md 現行 L11——field-set pin ``{ok:false, error:\"PENDING_CAP_REACHED\", message, scope, count, cap}`` → `{ok:false, error:"PENDING_CAP_REACHED", message, scope, count, cap}`（2 個 `\"`→`"`）。
+- **顯式排除**：triage-log.md L267/L291 歷史行（origin 記録，append-only 不改寫）；boxer-findings.md L48（regex character-class 合法 Escape、specify-era 旧產物）；hyperdrive-state.md L9/L10（描述性引用）。
+
+**驗收（revise 自檢 → orchestrator git-diff 核對後随 r5 登録抽验）**：
+(1) `grep -rnF '\"' specs/003-boxer-hardening/contracts/*.md` **零命中**；
+(2) diff numstat 恰為三檔各一行 in-place change（lifecycle L47／dep-validation L55／catalog L11：每檔 1+/1−），無任何第二處改動、無其他檔案觸碰；
+(3) RQ-1 限定句與 boxer supplied text character-identical（joint punctuation 除外）；RQ-2a/2b 除反斜線外零字元差異；
+(4) §2/§6/A9 及其余条款零觸碰；spec.md/quickstart.md/constitution/src/ 零觸碰。
+
+### UV-R2a/b/c 裁決
+
+| # | Boxer unverified area | 裁決 | 內容／驗收 |
+|---|----------------------|------|-----------|
+| **UV-R2a** | Patch E marking 重构后 gc_expired_proposals 锁获取顺序 contract 未钉 statement-level → implement discretion；tasks 連同 U-1 fault test 一并验 | **採納為 in-bounds implement discretion**——Patch E 边界（同一把 `scope_write_lock(scope)`＋deadlock-free premise single call site L676 post-release）已 pin observable obligation；implementation-internal statement-level 次序不入 contract（r4 frozen declaration 先例一致：pin obligation 不 pin 实现内部序）。 | 驗證併入 U-1 fault test acceptance surface：injected-GC-race scenario 通過＝deadlock-free＋KeyError 炸批不再現両者成立。tasks 清単記錄一行：statement-level lock order＝implement discretion、驗收帰 U-1（见 C-7）。 |
+| **UV-R2b** | local flush 次序 applied-status vs invalidations（r1 defended surface #2／OQ-006 prefix-window class） | **as-is documented 不 escalate**——採 boxer 自身建議。§4 Atomic-batch row 已 honest document staged-commit buffer＋held-lock flush＋OQ-006 residual window；batch 内次序為 atomic batch 内部实作細節（clean-exit all-or-nothing，observable end-state 不变）。 | 無 tasks/implement 新義務；r1 closure 註記 #2＋本註記联合防復烧。若 implement 期実証 observable diverge → **新指紋登録**（非 UV-R2b recurrence——boxer 已明示不 escalate、本輪未起賬）。 |
+| **UV-R2c** | R2-L1/L2 下游吸收路徑超 gate 權限 → 移交 triage 裁決 | **本節已裁**＝quick touch-up@plan pre-dispatch（RQ-1/RQ-2），見上方路由裁決節。 | 驗收帰該節四條；closure 以 micro-pass commit＋grep hook 零命中記録於下一次登録。 |
+
+### 攻撃過但守住 closure 註記（boxer r2 新復認 10 面＋前輪 15 面——下輪勿重複烧；引用 boxer r2 原清單）
+
+**r2 十面**：①crash-window 單邊安全論実証（history rows 先于 status batch 落地可重建 audit、recorded-but-not-landed commit 不可能）；②七步 precedence 全序無空隙；③RESTORE_REJECTED re-home client-compat（legacy test 零断言独立复验属實）；④Patch C exemption 恒真性（`_move_skill` L800–815 僅改 scope、depends_on 原样携帶）；⑤Patch D append-only 双陳述形態合规；⑥Patch E deadlock premise single call site L676 post-release；⑦禁改清單零觸碰（DR-R3F01 md5 兩 commit 相同、A9 identifier 零改名）；⑧A9 collision post-patch zero；⑨OQ-006 extension 三方一致；⑩data-model audit 段零矛盾。
+**前輪十五面**：見 r4「本輪裁決匯總」節「攻撃過但守住」①–⑮原文（append-only 保留不改寫）——両清單合计為 implement 階段 boxer 之完整 defended-surface 記録；同面再報＝新指紋 candidate、不属此類 recurrence。
+
+### Strike 現況終態表（r5 snapshot；歷史行不改寫，本節為準）
+
+| 指紋 | strike | 狀態 |
+|------|--------|------|
+| H1・H2(mandate)・M1–M4・MO2・R2-H1・R2-M1 | 各 1 | CLOSED（r2/r3 gate；不变） |
+| **M5**・**MO1**・**UV3** | **2（history）** | CLOSED@r3-gate——plan 層零復活由 boxer r2 independently re-confirmed；**警戒保留至 implement 終驗**，任何復活＝strike 3 → halt＋請示用戶 |
+| R3-F01 | 1 | stored/routed——DR-R3F01 verbatim blockquote md5 stable 兩 commit（r2 gate 复验）；family flag 有効 |
+| UV4・UV5 | 各 1 | route@implement／plan-resolved by D-15（不变） |
+| **FP-P1～FP-P8** | **各 1** | **CLOSED@plan-r2-gate——封账確認**；strike=1 歷史行依 append-only 保留；implement 期再報＝對應 strike=2 |
+| **FP-R2L1・FP-R2L2** | **各 1（new）** | fix_now quick touch-up RQ-1/RQ-2 pre-tasks-dispatch；closure 以 micro-pass commit＋驗收四条記録於下一次登録 |
+
+- **三振確認行**：**NO THREE-STRIKE**——全台账無任何指紋達第三次出現；M5/MO1/UV3 保持 strike=2 history、未升級（boxer r2 plan 層零復活実証）；本輪新起賬两条皆 strike=1。**plan gate closure、無 halt、無需請示用戶**；HYPERDRIVE 推進至 tasks 照常，前置条件＝RQ-1/RQ-2 micro-pass 完成並通過上方驗收四条。
+
+### Tasks dispatch 输入冻结版 v2.0（triage-r5 freeze；orchestrator 原文注入 tasks subagent prompt）
+
+> **基準**：spec gate CLOSED＋plan gate PASS@boxer-r2（commit `5317a5e`）＋RQ-1/RQ-2 micro-touch-up landed。**tasks 產出物＝tasks.md（＋checklists 按需）；不改产品代碼、不起草新規範文字——一切規範引用指向 contracts/plan/research/spec 条款出處**。Constitution I：容器門 `make test` 唯一判定；III append-only；V evidence-not-verdict。
+> **禁改清單（tasks 期）**：spec.md、quickstart.md、constitution、src/、contracts/*.md、plan.md 本文、research.md、data-model.md——tasks 發現上述檔案缺陷 → halt 回報 orchestrator 立 finding/register-amendment candidate，**禁止自行修改或 silent 增補**。
+> **Coverage reconciliation duty（frozenset 完整性保険）**：tasks.md 必须逐项对照 plan coverage map 与本冻结清単双向核对——coverage map 有而本清単无之项目按「消費項」补入并在 tasks notes 標注 ledger 出处（plan coverage-map row、非 silent）；本清単有而出處無法对应条款之項目 → halt 回報。
+
+**A. Frozen register v1.0（r3 十五項）處置現況表**（原文見上方「Follow-up register — FROZEN v1.0」節，各行不改寫；此表為現行 owner/狀態）：
+
+| # | 項目 | 現行去向／狀態 | 承載錨點 |
+|---|------|----------------|----------|
+| 1 | UV-a sqlite txn boundary | CLOSED——plan D-01 解决（count+insert 同一 BEGIN IMMEDIATE；local scope flock across count+writes）；guard test 義務转 tasks（見 C-1） | lifecycle §3 Atomic-unit rule＋Guard-obligation row |
+| 2 | UV-b sibling-invalidation 逐路徑核驗 | CLOSED——plan r1 確認、FR-011 unconditional trigger 不变量落地 | lifecycle §4 Ordering row；plan D-02／research R2 |
+| 3 | UV-O2b entry-level 比較口徑 | CLOSED——entry 級為唯一口徑钉死 | dependency-validation §2–§3（Patch C qualification 同段） |
+| 4 | A9 定名類全集（8 行） | CLOSED@plan r1/r2——全部定名、identifier 只增不減零改名、collision zero（r014 复验） | plan §A9；error-catalog §1.1/§1.2 |
+| 5 | MO3/UV-1 NFR-002 defense matrix | 半閉環——plan 產出矩陣、缺口 **5 項落 tasks guard tests（carry-forward：tasks.md 必須逐項 named）** | plan coverage/guard matrix；r010「missing=4→5 tasks」 |
+| 6 | H1 legacy 測試列挙 | CLOSED@plan——encode-superseded dangling-allowance legacy 恰 1 條入 SC-002 named-list；「被改legacy 測試須録反転理由」為 standing rule（見 C-10） | SC-002 named-list；plan |
+| 7 | UV5 cap×size 負載 sanity | CLOSED@plan r1——D-15 承接（e2e scenario＋footprint 口徑，見 B/U-2） | plan D-15 |
+| 8 | UV4 IPv6 ::1 雙棧 | route@implement——SC-008 e2e 於容器門実測；flaky 另行路由（tasks 只録 note、見 C-10） | spec SC-008/A7 |
+| 9 | UV-c display 半（placeholder-diff→full-diff-at-propose） | follow-up batch——列入下一批 findings 收件清単即閉環；本輪 tasks 無義務 | spec L264/L271 out-of-scope note |
+| 10 | R3-F01 remediation 落地 | CLOSED@plan r1/r2——DR-R3F01 verbatim blockquote（md5 stable）；**tasks deliverable＝SC-014 variant seed（見 C-4）** | dependency-validation DR-R3F01 blockquote＋Reachability 段 |
+| 11 | legacy-archive unparseable depends_on 可達性 | CLOSED@plan r1——結論 NOT reachable via legitimate ingest；殘餘＝out-of-band corruption only；条款以 full binding strength defense-in-depth 落地 | dependency-validation「Reachability context」段（frozen #11 recorded） |
+| 12 | sqlite restore parse-parity | route@implement——#10 落地後両 backend observable-identical（refusal 於序列化邊界内、零寫入）；parse check 挂載実作細節＝implement discretion（tasks 録 note、見 C-10） | dependency-validation §5 operationalization＋fault-precedence step 5 |
+| 13 | F-R3-02 surface 措辭對齊 | CLOSED@plan r1——三處指向 named surface `search_skills.unresolved_legacy_dependencies` conditional presence（orchestrator diff 独立核対属實） | spec US1-s6／Key Entities；plan named-surface row |
+| 14 | F-R3-03 NFR-003 cross-ref | CLOSED@plan r1——spec L271 out-of-scope note 同時点名 Principle II＋(NFR-003)（三 fragment polish、已获编排器授权） | spec L271 note；r010 |
+| 15 | Removal-probe mutation probes | **tasks-owned deliverable（見 C-6）**——SC-011/012/013/014＋#10 variant 逐一可紅性、容器門実跑一輪 | spec 可紅性条款；r3 register #15 |
+
+**B. r4 delta（U items ＋ PATCH 落地後新增消費項）**——ledger 出处＝triage-log r4「Unverified areas routing table」＋「Follow-up register delta」：
+
+| 項目 | owner | 內容／驗收 |
+|------|-------|-----------|
+| **U-1** injected-GC-race fault test | tasks deliverable（implement 实作） | apply batch 進行中注入 GC delete → end-state byte-identical or clean refusal、KeyError 炸批不再現；local 側重点、sqlite 由 BEGIN IMMEDIATE covered；UV-R2a lock-order discretion 驗收併入。 acceptance：test 入 SC-006/D-01 guard family、容器門実跑 |
+| **U-2** D-15 footprint 口徑 pin | tasks pin item（写 test 前） | 「measured store footprint」口徑定義：計數範圍＝該 scope unresolved-proposal records；temp-file/atomic-rename intermediate 是否計入明文；analytical anchor＝quickstart §4 cap×max-size。驗收：tasks 項含口徑定義＋assertion 公式 |
+| **U-4** uvicorn floor verification | tasks verification item | 容器門実解析為準（Principle I——host 安装不構成証拠）；gate 綠＝驗收通過；仅當実測証明 floor＜実際需求時 bump pyproject floor 并在 tasks notes 録証拠。plan Technical Context「verified 0.54.0」句不改 |
+| **P-A**（Patch A 義務） | tasks/implement | SC-006 fault-injection tests assert end state **含 audit store** 両 backend＋次序詞 status-batch-then-audit 三處一致（§4/D-02/R2）；OQ-006 prefix-window worst-case assertion（apply landed 而 audit row 缺失＝recoverable；recorded-but-not-landed 不可能） |
+| **P-B(v)**（Patch B coverage anchors） | tasks/implement | FR-013 test anchors 落地＝US5-sc2 unexpected-state variant＋validator-rerun corrupted-payload case（no new SC——spec text already anchored；见 C-3） |
+| **P-C**（OQ-009 一致性附注） | follow-up batch（非本輪 tasks） | tasks 只需知：MOVE carryover out-of-batch；shipped-state 描述基準＝dep-validation §3 qualification 文字、不得引用未限定 absolutism 句 |
+| **P-D**（Patch D tension record） | doc-layer CLOSED@plan-r2 | implement 禁止由 FR-009/US4-s2 wording re-litigate `now > expires + G`——禁 Litigation 義務写進 tasks notes 防 implement 期重複烧 |
+| **P-E**（Patch E non-normative note） | implement discretion | sibling-invalidation may treat vanished records as no-op（defense-in-depth、非契約）；随 U-1 一併実作/驗證 |
+| **P-F(ii)**（Patch F doc duty） | tasks 録 doc deliverable item | delivery documents surface split：`unresolved_legacy_dependencies` lists extractable declared ids only；parse-failed skills 由 delete-side refusals 點名、不 surfaced——与 D-14/§6 pin 同批交付 |
+
+**C. RQ 處置＋本輪 tasks deliverables 総清単（paste 主体，按序注入）**：
+
+0. **基準声明**：一切 contract 引用以 RQ-touch-up 後 HEAD 為準；開工前 self-check `grep -rnF '\"' specs/003-boxer-hardening/contracts/*.md` 必須零命中——非零＝RQ 未落地，**halt 回報、不得绕行自行清洗**；lifecycle §5 引用必含限定句「the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs」。
+1. **racing-propose cap guard tests ×両 backend**（frozen #3／lifecycle §3 Guard obligation）：cap N＋concurrent propose 超 N → exactly N accepted、其餘 `PENDING_CAP_REACHED`、零額外 records stored；与 spec Edge L147 serialization-boundary 列挙配對。
+2. **SC-006 audit-store end-state assertion family**（P-A）：fault injection 断言含 audit store 両 backend＋status-batch-then-audit＋OQ-006 worst-case 断言。
+3. **FR-013 restore variant seeds ×2**（P-B(v)）：US5-sc2 unexpected-state → `RESTORE_REJECTED`／點名／零寫入＋validator-rerun corrupted-payload → `RESTORE_REJECTED`／零寫入；両 backend observable-identical；七步 fault-precedence first-failure-wins 一致性覆盖。
+4. **SC-014 variant seed**（frozen #10）：unparseable-depends_on archive → apply-time refusal、點名 `DEPENDENCY_UNRESOLVED` naming structural defect／零寫入／両 backend——DR-R3F01 verbatim 条款為準、語義不改寫。
+5. **MO3 matrix 5 項缺口 guard tests**（A-#5 carry-forward）：逐項 named＋acceptance anchor（對 plan coverage/guard matrix row）。
+6. **Removal-probe deliverables**（frozen #15）：逐一移除 base exemption／warning obligation／surface obligation／FR-004 revalidation／FR-013 restore validation → 對應 seeded tests 必転紅、gate 不得維持綠；SC-011/SC-012/SC-013/SC-014＋#10 variant 全覆盖；容器門実跑一輪。
+7. **U-1 injected-GC-race fault test**（B）＋UV-R2a：statement-level lock order＝implement discretion、驗收帰本項（deadlock-free＋KeyError 炸批不再現両成立）。
+8. **U-2 footprint 口徑 pin**（B，D-15 test 撰寫前完成；含 assertion 公式）。
+9. **U-4 uvicorn floor verification item**（B；gate-green acceptance formula＋bump-only-with-evidence 規則）。
+10. **Standing-rule／note items**：(a) 任何被修改之 legacy 測試在 tasks deliverables 列明反転理由（frozen #6/H1 義務）；(b) sqlite parse-parity（#12）与 ::1 雙棧 e2e（UV4/#8）為 implement-phase notes 録named 条款出處；(c) P-D re-litigation-prohibition＋P-C OQ-009 out-of-batch 知識点写進 tasks notes。
+11. **boxer handoff checklist 引用**：plan-stage 報告（r010）第 6 節 13 項 tasks-handoff 清單已由 plan r1/r2 全數消化入產物——A9 定名 rows、coverage map anchors、guard 義務、MO3 matrix 5 tasks 缺口、H1 named-list、#10/#11 落地處置、D-15 等；tasks **经指針消費 plan/research/contracts 条款、不另行推導**；發現任何 handoff 項無承載落点 → halt 回報 orchestrator 立 register-amendment candidate（禁止 silent 自補）。
+12. **Coverage reconciliation duty**：見上方基準区——plan coverage map ↔本清単双向核对，両方向缺口各按其規則处置。
+
+> **Frozen declaration v2.0**：本清単＝triage-r5 freeze 版；構成＝Frozen register v1.0 處置表（A）＋r4 delta（B）＋RQ 處置与 deliverables 総清単（C）＋引用承載（C-11）。每項增補皆有 ledger 出处（r3 register／r4 routing table／r5 裁決行），非 silent expansion——不構成 register amendment；r4 F-P3 特别裁決先例适用。tasks subagent 不得新增超出本清単之 binding deliverable——發現必要時 halt 回 orchestrator 走 register amendment 流程。tasks dispatch 前置条件＝RQ-1/RQ-2 micro-pass commit 落地＋驗收四条通過。
