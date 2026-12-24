@@ -2,8 +2,14 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: triage-round2（boxer r2 gate FAIL → 裁決中）
-- rounds: {specify: 2, boxer-check-specify: 2, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: specify-round3（triage r2 裁決 rework:specify，revise dispatch 中）
+- rounds: {specify: 3, boxer-check-specify: 2, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## Gate 記錄（續）
+- triage r2 (r006): verdict=**rework:specify round3**。7 項必修：①FR-001 删選択支→無条件 fail-closed+doc duty 附着+測試義務；②FR-002 identical-semantics 綁定句（與①不可拆同輪）；③restore apply-time refusal option(i) hook FR-013+US5 scenario+A6 note；④FR-023 驗收閉環（US1 preservation scenario+新編號 SC 両 backend+可紅性條款+Independent Test 擴充+traceability F2 改指）；⑤MO1 收口＝撤回 L223 虛声称→編號 SC 錨定 US1 scenario5 disappearance refusal（與④協調但兩指紋不得合併表述）；⑥minor absorbs O1(L145 cap count)/O2a(surface 钉死措詞)/O3a(terminal-states definitional sentence)；⑦UV-c display 半 out-of-scope honest note。
+- ⚠️ **Strike 警戒**：M5(R2-M2)=2、MO1=2、UV3(R2-M3)=2 —— boxer r3 gate 再報任一指紋即三振→停請用戶裁決。R2-H1 判與 H2 不同指紋（strike=1）但帶 downstream-of-H2 復發升請示旗標。
+- UV-c 裁決=split：security 半入本批（option i）、display 半（restore full-diff-at-propose）→ follow-up batch+out-of-scope note。
+- plan register 增補：UV-a（sqlite cap+insert 事務邊界）、UV-b（_invalidate_siblings 逐路徑触發性；seed evidence：現行 apply() L667–668 每 action 無条件触發先於 _do_apply——FR-011 ordering fix MUST 保持該不变量）、UV-O2b（byte-identical entry-level 钉死）。
 
 ## Gate 記錄（續）
 - boxer-check-specify r2 (r005): **FAIL**。closure：H1/H2( mandate)/M1/M2(mandate)/M3/M4/MO2 CLOSED；M5 PARTIAL（逃生門被原樣抄入無測試）；MO1 NOT FIXED→誤修升級為虛假交叉引用（traceability F2 列声称 SC-001 covers scenario 5，實際 SC-001 錨定 findings 9 triggers 不含 disappearance）。新 findings：R2-H1（FR-023 grandfathering 三項義務零驗收覆蓋——回歸可全綠過門）、R2-M1（FR-002 重算未綁定 FR-001 fail-closed→silent-skip 半 reopening）、R2-M2（FR-001「或顯式文件化排除」選択支＝合規掏空通道；provenance：triage r1 mandate 自帶文字，自我修正旗標）、R2-M3（FR-023 "by any path" 被 restore 入庫縫证伪＋post-restore grandfathering 両難；UV3 escalation）。Observations O1–O4、UV-a~d（UV-c＝既存 restore placeholder-diff vs Principle II，boxer 提請裁決是否入本批）。Strike 建議：MO1=2；R2-H1/R2-M3 根因 matching 交 triage。→ speckit-triage r006。
