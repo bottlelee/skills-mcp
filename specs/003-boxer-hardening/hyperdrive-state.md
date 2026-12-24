@@ -2,8 +2,12 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: specify-round3（triage r2 裁決 rework:specify，revise dispatch 中）
-- rounds: {specify: 3, boxer-check-specify: 2, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: boxer-check-specify-round3（r008 dispatch 中）
+- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 0, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+
+## Gate 記錄（續）
+- specify r3 (r007): ✅ commit `0a55ea3`（僅 spec.md，21+/14−）。triage 七項必修全落地：FR-001 無条件 fail-closed+SC-011、FR-002 identical-semantics 綁定句（同輪）、restore apply-time refusal@FR-013 option(i)+SC-014（A6「digest presence 无关」洗白路徑封死）、FR-023 驗收閉環 US1-s6+SC-012（可紅性條款）、MO1 收口＝撤回 L223 虛声称→SC-013 錨定 disappearance refusal、O1/O2a/O3a absorbs（proposal-status vocabulary：代碼核実 pending/applied/discarded/invalidated/expired，pruned=event）、UV-c display out-of-scope honest note。演繹 5 條已記錄（含反向抓出 FR-010×US4S2 既有矛盾做最小修訂）。
+- ⚠️ boxer r3 复烧重點＝strike=2 三指紋收口自證是否成立（M5/MO1/UV3 再報任一即三振→停請用戶）。
 
 ## Gate 記錄（續）
 - triage r2 (r006): verdict=**rework:specify round3**。7 項必修：①FR-001 删選択支→無条件 fail-closed+doc duty 附着+測試義務；②FR-002 identical-semantics 綁定句（與①不可拆同輪）；③restore apply-time refusal option(i) hook FR-013+US5 scenario+A6 note；④FR-023 驗收閉環（US1 preservation scenario+新編號 SC 両 backend+可紅性條款+Independent Test 擴充+traceability F2 改指）；⑤MO1 收口＝撤回 L223 虛声称→編號 SC 錨定 US1 scenario5 disappearance refusal（與④協調但兩指紋不得合併表述）；⑥minor absorbs O1(L145 cap count)/O2a(surface 钉死措詞)/O3a(terminal-states definitional sentence)；⑦UV-c display 半 out-of-scope honest note。
