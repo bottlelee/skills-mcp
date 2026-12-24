@@ -2,10 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **tasks r2 ✅（641261d，patches P1–P7））** → boxer-check-tasks-round2 re-gate（r020 dispatch 中）
-- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 0, boxer-accept: 0}
+- current_stage: **tasks gate ✅ CLOSED（boxer r2 PASS：FP-T1/T2 closure、转义还原＝正确非 drift、U-B 63 cells 零 orphan）** → implement-round1（r021 dispatch 中——最后一棒，终点＝容器门 make test 全绿）
+- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 1, boxer-accept: 0}
 
 ## Gate 記錄（續）
+- boxer-check-tasks r2 (r020): ✅ **gate PASS**。**FP-T1/FP-T2 closure**（P1–P4/P5–P6 byte-verbatim 落地、r1 exploits 全死——T032 zero-overlap FAILS 正面封殺順序腿）；**转义还原裁決＝正確非 drift**（五段证据链：台账 `\`` 12处全 confined r6 節＋正規化 containment 全綠零損独立证明＋FP-R2L2 判例链＋反事实照录反而引入 artifact）；**U-B exhaustive audit**：Ledger A(25)/B(14)/C(15)/D/Trigger Map(9) 63 cells rows 逐 cell 对賬——零 orphan 零虚锚（唯一 OBS-R2-1＝r1 legacy pointer typo "§4.1" 記録級、勿修）；M5/MO1/UV3 tasks 层零复活。Observations R2-1~R2-4 記録不阻塞移交台账。Strike：FP-T1/T2=1 closure 不升賬、無三振。容器工具链实測＝podman build+run（Makefile L16–18）。
 - tasks r2 (r019): ✅ commit `641261d`（仅 tasks.md，15+/13−）。P1–P7 逐 patch 落地、台账行号零漂移；独立验证脚本 23/23 PASS（byte-level 从台账提取 supplied text 比对）；験収六条全过。演繹#1＝台账 code-span `\`` 转义还原为 plain backtick（依据 FP-R2L2 判例＋eb237f0 先例＋FP-T1/T2 strike=2 fragmentation 风险规避——语义零損、provenance tag 全在）。
 - triage r6 (r018): verdict=**rework:tasks round2，NO THREE-STRIKE**。F1＝新指紋 FP-T1 strike=1（vs UV-a/R2-H1/MO1 皆 Target 不相交、不判同類缺口）、F2＝FP-T2 strike=1（MO1/FP-R2L2 家族近亲但根因异；probe(e)＝DR-R3F01 唯一可焼死承載→R3-F01 family flag 聯動記録）；両条 fix_now@tasks-r2、非 register amendment（acceptance 収緊/enforcement semantics）。**FP-R2L1/L2 本輪封账 CLOSED@r5-micro-pass**。Patches P1–P7＋験収六条逐字入台账（T037/T032/T025 efficacy clauses＋Standing rules #7＋evidence 表六列化×三区＋T058 acceptance 替換＋Obs② note@implement with corrected anchor L165–182）。spec/plan gate CLOSED 维持。append-only 87+/0− PREFIX-OK。
 - boxer-check-tasks r1 (r017): **FAIL**——2×MEDIUM：**F1**（T037/T032 并发/故障注入验收无 efficacy 判定标准→vacuous-green：零注入下「KeyError 不再現」平凡成立、race leg 是 D-01 atomicity 唯一实证却可调度运气过；remediation＝in-test contention-occurrence assertion＋anti-skip＋T025 State-A 扩展 clause）、**F2**（T058 removal-probe evidence block 可 hand-wave：瞬时 mutation restore 后零 trace→「實跑一輪」事后不可证伪；remediation＝diff+pytest failure 摘录+git status 三件 artifact＋re-executable reviewer contract）。承载对賬 C-0~C-12/U/P 全完整零降级零虚锚（SC-001 trigger map 9/9 正文核過）；~25 源码锚点抽查全中 zero anchor rot；M5/MO1/UV3 tasks 层零复活。Observations×4、unverified×4 recorded → triage r6。
