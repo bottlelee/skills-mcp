@@ -2,10 +2,11 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **specify gate ✅ CLOSED → triage r3 ✅ proceed** → plan-round1（r010 dispatch 中）
-- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 1, boxer-check-plan: 0, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
+- current_stage: **plan ✅ produced（5e87a4f）** → boxer-check-plan-round1（r011 dispatch 中）
+- rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 1, boxer-check-plan: 1, tasks: 0, boxer-check-tasks: 0, implement: 0, boxer-accept: 0}
 
 ## Gate 記錄（續）
+- plan r1 (r010): ✅ commit `5e87a4f`。产出 plan/research/data-model/quickstart/contracts×3；spec.md 仅 #13/#14 三 fragment polish（编排器 git diff 独立核对＝报告一致，named surface 定为 `search_skills.unresolved_legacy_dependencies` conditional presence）。register {plan} 项全消化（UV-a/b/O2b/A9 8 行定名/MO3 矩陣 missing=4→5 tasks/H1 legacy 恰 1 條/#11 NOT reachable→R3-F01 full-strength LOW/UV5 D-15）；OQ-006~010 自動採納；Constitution Check PASS 全 Principle。
 - triage r3 (r009): verdict=**proceed → plan，NO THREE-STRIKE**。F-R3-01＝新指紋 strike=1（Target 與 M5/UV3 不相交；end-state 異——掃描側吞 vs ingestion 側丢宣告；boxer non-blocking 判定維持）＋family flag「fail-silent on corrupted input」立帳（R3-F01 再報→strike=2）。F-R3-02/03 O-class no-fp → #13/#14 plan-stage polish。**Frozen register v1.0（15 項）**為 plan dispatch 注入輸入。append-only PREFIX-OK（cmp -n 29364；73+/0−）。
 - specify r3 (r007): ✅ commit `0a55ea3`（僅 spec.md，21+/14−）。triage 七項必修全落地：FR-001 無条件 fail-closed+SC-011、FR-002 identical-semantics 綁定句（同輪）、restore apply-time refusal@FR-013 option(i)+SC-014（A6「digest presence 无关」洗白路徑封死）、FR-023 驗收閉環 US1-s6+SC-012（可紅性條款）、MO1 收口＝撤回 L223 虛声称→SC-013 錨定 disappearance refusal、O1/O2a/O3a absorbs（proposal-status vocabulary：代碼核実 pending/applied/discarded/invalidated/expired，pruned=event）、UV-c display out-of-scope honest note。演繹 5 條已記錄（含反向抓出 FR-010×US4S2 既有矛盾做最小修訂）。
 - ⚠️ boxer r3 复烧重點＝strike=2 三指紋收口自證是否成立（M5/MO1/UV3 再報任一即三振→停請用戶）。
