@@ -106,8 +106,14 @@ def load_config() -> Config:
         project_slug=_get_str("MCP_SKILLS_PROJECT_SLUG", None),
         history_limit=_get_int("MCP_SKILLS_HISTORY_LIMIT", 10, lo=0),
         proposal_ttl_hours=_get_int("MCP_SKILLS_PROPOSAL_TTL_HOURS", 24, lo=1),
-        proposal_keep_days=_get_int("MCP_SKILLS_PROPOSAL_KEEP_DAYS", 14, lo=0),
-        audit_keep_days=_get_int("MCP_SKILLS_AUDIT_KEEP_DAYS", 30, lo=0),
+        # Retention knobs default to 0 = retention-based pruning disabled
+        # (unlimited; data-model.md §6 "default change only"). Positive values
+        # keep the established GC age-cutoff semantics unchanged. C-0 citation
+        # rule: quoting contracts/proposal-lifecycle-contracts.md §5 verbatim —
+        # "the early return gates retention-based pruning only; the FR-009
+        # expired-marking duty (§2/§6) applies regardless of retention knobs".
+        proposal_keep_days=_get_int("MCP_SKILLS_PROPOSAL_KEEP_DAYS", 0, lo=0),
+        audit_keep_days=_get_int("MCP_SKILLS_AUDIT_KEEP_DAYS", 0, lo=0),
         runs_limit=_get_int("MCP_SKILLS_RUNS_LIMIT", 200, lo=0),
         max_skills_per_scope=_get_int("MCP_SKILLS_MAX_SKILLS_PER_SCOPE", 50, lo=0),
         stale_days=_get_int("MCP_SKILLS_STALE_DAYS", 90, lo=0),
