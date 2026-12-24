@@ -7,6 +7,17 @@ Dual-backend. Covers the three data-model.md retention behaviours:
 * terminal proposals GC after ``MCP_SKILLS_PROPOSAL_KEEP_DAYS`` (data-model.md
   ``Proposal`` GC).
 * archives GC after ``MCP_SKILLS_ARCHIVE_KEEP_DAYS`` (data-model.md ``Archive``).
+
+Routed follow-up pinned here (T021/T023 implement records, orchestrator routing —
+rationale recorded in the tasks.md T024 implement record): the shipped retention
+defaults flipped to ``0``/unlimited, so a default-reading GC call no longer prunes
+anything. The two legacy GC legs below therefore pin EXPLICIT positive operator
+values via env (the ``make_config`` pattern from the positive-knob leg of
+tests/integration/test_retention_defaults_gc.py), making both tests
+default-independent by construction; their stale "(default 14)/(default 30)"
+docstring/comment claims are refreshed in the same change. Neither test is a
+`depends_on` seed site, so §SC-002 Legacy-Test Register stays untouched.
+The ARCHIVE and history-limit legs are untouched (frozen 180 default / unaffected knob).
 """
 from __future__ import annotations
 
@@ -15,10 +26,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mcp_skills.service import utcnow, iso
+from mcp_skills.service import SkillsService, utcnow, iso
+from mcp_skills.store import make_backend
 from mcp_skills.store.local import LocalFSBackend
 
-from tests.helpers import build_skill_content
+from tests.helpers import build_skill_content, make_config
 
 
 def _seed(service, scope, slug, description="A service skill", tags=None):
@@ -101,12 +113,25 @@ def test_version_fifo_prune_writes_audit(backend):
     assert prune_entries
 
 
-def test_terminal_proposals_gc_after_keep_days(backend):
-    """T043b: terminal (non-pending) proposals older than
+def test_terminal_proposals_gc_after_keep_days(backend, monkeypatch, tmp_path_factory):
+    """T043b: terminal (non-pending) proposals older than the configured
     ``proposal_keep_days`` are removed by ``gc_expired_proposals``; pending ones
-    survive."""
-    _, service, _ = backend
+    survive.
+
+    Default-independent pinning (routed follow-up of the T021/T023 records — see
+    module docstring): after the shipped defaults flipped to 0/unlimited, a
+    default-reading GC call prunes nothing, so this legacy test pins an explicit
+    positive operator value (14 days) via env using the T021 positive-knob pattern
+    instead of leaning on whatever the default happens to be.
+    """
+    kind = backend[2]  # dual-backend parametrization rides conftest::backend
+    config = make_config(monkeypatch, tmp_path_factory, kind=kind,
+                         MCP_SKILLS_PROPOSAL_KEEP_DAYS="14")
+    service = SkillsService(config, make_backend(config))
     scope = "global"
+
+    # Knob preserved: the explicit positive env value reaches config verbatim.
+    assert config.proposal_keep_days == 14
 
     # three applied (terminal) proposals
     pids = []
@@ -120,12 +145,12 @@ def test_terminal_proposals_gc_after_keep_days(backend):
         service.apply(up["proposal_id"], session="s")
         pids.append(up["proposal_id"])
 
-    # age them beyond proposal_keep_days (default 14)
+    # age them past the pinned positive knob (20 > 14 — cutoff semantics)
     for pid in pids:
         _age_proposal(service, pid, 20)
 
     removed = service.backend.gc_expired_proposals(
-        service.config.proposal_keep_days, iso(utcnow()))
+        config.proposal_keep_days, iso(utcnow()))
     assert removed == len(pids)
     for pid in pids:
         assert service.get_proposal(pid) is None
@@ -154,18 +179,31 @@ def test_archive_gc_after_keep_days(backend):
     assert service.backend.list_archives(scope) == []
 
 
-def test_audit_gc_after_keep_days(backend):
-    """T043d (boxer #2): audit records older than ``audit_keep_days`` (default
-    30) are pruned by ``gc_expired_audit``; fresh ones survive. This is the
-    retention the audit trail previously lacked (unbounded growth DoS)."""
-    _, service, _ = backend
+def test_audit_gc_after_keep_days(backend, monkeypatch, tmp_path_factory):
+    """T043d (boxer #2): audit records older than the configured ``audit_keep_days``
+    are pruned by ``gc_expired_audit``; fresh ones survive. This is the retention
+    the audit trail previously lacked (unbounded growth DoS).
+
+    Default-independent pinning (routed follow-up of the T021/T023 records — see
+    module docstring): after the shipped defaults flipped to 0/unlimited, a
+    default-reading GC call prunes nothing, so this legacy test pins an explicit
+    positive operator value (30 days) via env using the T021 positive-knob pattern
+    instead of leaning on whatever the default happens to be.
+    """
+    kind = backend[2]  # dual-backend parametrization rides conftest::backend
+    config = make_config(monkeypatch, tmp_path_factory, kind=kind,
+                         MCP_SKILLS_AUDIT_KEEP_DAYS="30")
+    service = SkillsService(config, make_backend(config))
     scope = "global"
+
+    # Knob preserved: the explicit positive env value reaches config verbatim.
+    assert config.audit_keep_days == 30
 
     # one applied proposal => one audit entry
     _seed(service, scope, "svc")
     assert len(_audit_ops(service, scope)) == 1
 
-    # backdate the audit rows beyond audit_keep_days (default 30)
+    # backdate the audit rows past the pinned positive knob (40 > 30)
     backend = service.backend
     stamp = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
     if isinstance(backend, LocalFSBackend):
@@ -181,7 +219,7 @@ def test_audit_gc_after_keep_days(backend):
         backend._conn().commit()
 
     removed = service.backend.gc_expired_audit(
-        service.config.audit_keep_days, iso(utcnow()))
+        config.audit_keep_days, iso(utcnow()))
     assert removed == 1
     assert _audit_ops(service, scope) == []
 
