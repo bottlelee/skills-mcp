@@ -30,6 +30,42 @@ from .base import SkillRow, StoreBackend
 from .skill import split_markdown, build_canonical, extract_depends_on
 from .lock import atomic_write_text, file_lock, atomic_append_text
 
+# FR-009 grace window G — contracts/proposal-lifecycle-contracts.md §2 notation:
+# "grace window G = 7 days"; binding formula (§2 row 1): mark a `pending`
+# proposal `expired` ⟺ `now > expires + G`. P-D frozen ruling: the arithmetic
+# is BINDING, not to be re-litigated from FR-009/US4-s2 wording. Strict
+# inequality — grace-boundary EQUALITY marks nothing (T033 t3a pin). Frozen
+# contract constant, deliberately NOT a config knob.
+_GC_GRACE_DAYS = 7
+
+
+def _proposal_expires_or_none(value: object) -> datetime | None:
+    """Parse a persisted ``expires`` stamp for FR-009 GC marking.
+
+    Returns an aware datetime or ``None``; ``None`` (missing / non-string /
+    malformed) means the record must NOT be marked — without evidence of a
+    past-boundary expiry, lifecycle §2 row 2's "never reclaim early" bias wins
+    (conservative skip; same spirit as the T-6 corrupt-proposal guards and
+    ``_audit_line_older``'s keep-on-corruption rule). Deliberately does NOT
+    route through ``_parse_ts_or_now``: its now()-on-failure fallback could
+    fabricate an age and mark a record that is actually within validity. A
+    parseable-but-naive stamp reads as UTC, matching this module's stored-
+    timestamp convention (``_parse_ts_or_now``); every shipped writer emits
+    aware ISO-8601 UTC via ``service.iso()`` anyway. Kept semantically
+    identical to sqlite.py's counterpart — NFR-004: the FR-009 marking
+    predicate is observably identical on both backends (independent modules,
+    deliberately duplicated rather than shared).
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
 
 class LocalFSBackend(StoreBackend):
     def __init__(self, config):
@@ -630,8 +666,42 @@ class LocalFSBackend(StoreBackend):
 
     # --- gc -------------------------------------------------------------
     def gc_expired_proposals(self, keep_days: int, now_iso: str) -> int:
-        if keep_days == 0:
-            return 0
+        """FR-009 expired marking + retention pruning — two duties, separately
+        gated (T035; closes the F3 root cause where a single ``keep_days==0``
+        early return made this method skip pendings wholesale).
+
+        Phase 1 — marking, runs REGARDLESS of retention knobs: a record whose
+        persisted status is exactly ``"pending"`` is flipped to ``"expired"``
+        ⟺ ``now > expires + G`` (G = :data:`_GC_GRACE_DAYS`; contract §2 row 1,
+        strict inequality — boundary equality marks nothing). The write mutates
+        ONLY the ``"status"`` key and goes through the same atomic temp+rename
+        path every other proposal mutation uses (Constitution III); the status
+        vocabulary stays the frozen lifecycle-§1 five-status set — no sixth
+        string. Per contract §5 Defaults row (C-0 citation rule, verbatim):
+        "the early return gates retention-based pruning only; the FR-009
+        expired-marking duty (§2/§6) applies regardless of retention knobs".
+        Marking is non-destructive bookkeeping: ``expires`` / ``created`` stay
+        byte-intact and the record stays listed — an unresolved-class member
+        counting toward its scope's pending cap until pruned or discarded
+        (data-model §4 row 2; contract §2 row 4 "(default 0 ⇒ never)").
+
+        Phase 2 — pruning, gated by ``keep_days`` exactly as HEAD's early
+        return was: non-pending records whose created-age exceeds ``keep_days``
+        are physically deleted (retention EVENT — "pruned" is never a stored
+        status, lifecycle §1). A record marked in phase 1 of THIS run falls
+        through here and is prunable in-run iff its created age already passes
+        the cutoff (data-model §3: eligibility arises after GC marks them) —
+        the same fall-through shape as sqlite.py's UPDATE-then-DELETE ordering,
+        so both backends end observably identical (NFR-004).
+
+        Returns the count of PRUNED records only — existing callers/tests pin
+        that meaning; marking is bookkeeping and deliberately not counted.
+        Best-effort like all GC: corrupt/unparseable records are skipped, never
+        crash the sweep. Concurrency: mutations ride the per-file atomic rename
+        already used by every proposal write; the contract §6 FP-P5 pin
+        (scope-write-lock discipline for proposal-record GC) lands as a separate
+        follow-on change — this method acquires no locks today.
+        """
         now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
         removed = 0
         for root in (self.home, self.project):
@@ -645,7 +715,29 @@ class LocalFSBackend(StoreBackend):
                     data = json.loads(p.read_text(encoding="utf-8"))
                 except (ValueError, OSError):
                     continue  # T-6: torn/corrupt proposal file, skip
-                if not isinstance(data, dict) or data.get("status") in ("pending",):
+                if not isinstance(data, dict):
+                    continue
+                # --- phase 1: FR-009 expired marking (knob-independent) -----
+                if data.get("status") == "pending":
+                    expires = _proposal_expires_or_none(data.get("expires"))
+                    if expires is not None and \
+                            now > expires + timedelta(days=_GC_GRACE_DAYS):
+                        # lifecycle §1 vocabulary — write the frozen literal,
+                        # status key ONLY (non-destructive marking).
+                        data["status"] = "expired"
+                        atomic_write_text(
+                            p, json.dumps(data, ensure_ascii=False, indent=2))
+                # --- phase 2: retention pruning -----------------------------
+                # "the early return gates retention-based pruning only; the
+                # FR-009 expired-marking duty (§2/§6) applies regardless of
+                # retention knobs" — HEAD's `keep_days == 0` gate semantics,
+                # preserved verbatim (predicate below is byte-identical to it).
+                if keep_days == 0:
+                    continue
+                if data.get("status") in ("pending",):
+                    # Unmarked pendings survive pruning at any knob setting
+                    # (lifecycle §2 row 2); a phase-1 mark above already moved
+                    # this record past the guard once its boundary was due.
                     continue
                 raw_created = data.get("created")
                 if not isinstance(raw_created, str):

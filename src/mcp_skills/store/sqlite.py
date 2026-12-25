@@ -22,6 +22,40 @@ from pathlib import Path
 from .base import SkillRow, StoreBackend
 from .skill import split_markdown
 
+# FR-009 grace window G — contracts/proposal-lifecycle-contracts.md §2 notation:
+# "grace window G = 7 days"; binding formula (§2 row 1): mark a `pending`
+# proposal `expired` ⟺ `now > expires + G`. P-D frozen ruling: the arithmetic
+# is BINDING, not to be re-litigated from FR-009/US4-s2 wording. Strict
+# inequality — grace-boundary EQUALITY marks nothing (T033 t3a pin). Frozen
+# contract constant, deliberately NOT a config knob. Kept in lockstep with the
+# local.py counterpart (NFR-004 observable parity; independent modules).
+_GC_GRACE_DAYS = 7
+
+
+def _proposal_expires_or_none(value: object) -> datetime | None:
+    """Parse a persisted ``expires`` stamp for FR-009 GC marking.
+
+    Returns an aware datetime or ``None``; ``None`` (missing / non-string /
+    malformed) means the record must NOT be marked — without evidence of a
+    past-boundary expiry, lifecycle §2 row 2's "never reclaim early" bias wins
+    (conservative skip). A parseable-but-naive stamp reads as UTC, matching
+    this codebase's stored-timestamp convention; every shipped writer emits
+    aware ISO-8601 UTC via ``service.iso()`` anyway. Kept semantically
+    identical to local.py's counterpart — NFR-004: the FR-009 marking predicate
+    is observably identical on both backends (independent modules, deliberately
+    duplicated rather than shared).
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS skills (
     scope TEXT, skill_id TEXT, content TEXT, version INTEGER,
@@ -485,14 +519,67 @@ class SQLiteBackend(StoreBackend):
 
     # --- gc -------------------------------------------------------------
     def gc_expired_proposals(self, keep_days: int, now_iso: str) -> int:
+        """FR-009 expired marking + retention pruning — two duties, separately
+        gated; canonical description lives in local.py's counterpart docstring
+        (identical observable behavior on both backends, NFR-004). Summary:
+
+        Phase 1 — marking, runs REGARDLESS of retention knobs: every recorded
+        status exactly ``"pending"`` row whose persisted expiry sits strictly
+        past the grace boundary is flipped to the frozen literal ``"expired"``
+        ⟺ ``now > expires + G`` (G = :data:`_GC_GRACE_DAYS`; contract §2 row 1,
+        strict inequality — boundary equality marks nothing). Per contract §5
+        Defaults row (C-0 citation rule, verbatim): "the early return gates
+        retention-based pruning only; the FR-009 expired-marking duty (§2/§6)
+        applies regardless of retention knobs". Non-destructive bookkeeping —
+        only the ``status`` column moves; the record stays listed as an
+        unresolved-class member counting toward its scope's pending cap until
+        pruned or discarded (data-model §4 row 2; contract §2 row 4 "(default
+        0 ⇒ never)"). No sixth status string is introduced (lifecycle §1).
+
+        Phase 2 — pruning, gated by ``keep_days`` exactly as HEAD's early
+        return was: non-pending rows whose created timestamp predates the
+        cutoff are deleted. Rows marked in phase 1 of THIS run fall through to
+        this predicate within the same call (data-model §3: eligibility arises
+        after GC marks them) — the UPDATE-then-DELETE ordering is the sqlite
+        shape of local.py's per-file mark-then-prune fall-through, so both
+        backends end observably identical.
+
+        Returns the count of PRUNED rows only (existing callers/tests pin that
+        meaning; marking is bookkeeping and deliberately not counted). Write
+        discipline: contract §6 FP-P5 sqlite clause verbatim — "SQLite
+        marking/pruning remains covered by its existing transaction discipline"
+        — i.e. these statements ride the per-thread connection exactly like
+        every other write here (autocommit + ``_commit``; no new lock surface,
+        WAL single-writer + busy_timeout unchanged). Best-effort like all GC:
+        missing/malformed/naive expiry stamps are skipped via
+        :func:`_proposal_expires_or_none`, never crash the sweep.
+        """
+        now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
+        conn = self._conn()
+        # --- phase 1: FR-009 expired marking (knob-independent) -------------
+        for row in conn.execute(
+                "SELECT id, expires FROM proposals WHERE status = 'pending'"
+            ).fetchall():
+            expires = _proposal_expires_or_none(row["expires"])
+            if expires is not None and \
+                    now > expires + timedelta(days=_GC_GRACE_DAYS):
+                # Status re-checked inside the UPDATE: only rows still pending
+                # at write time are ever marked (a concurrent lazy-apply flip
+                # to "expired" is already terminal and must not be rewritten).
+                conn.execute(
+                    "UPDATE proposals SET status = 'expired' "
+                    "WHERE id = ? AND status = 'pending'", (row["id"],))
+        self._commit(conn)
+        # --- phase 2: retention pruning -------------------------------------
+        # "the early return gates retention-based pruning only; the FR-009
+        # expired-marking duty (§2/§6) applies regardless of retention knobs"
+        # — HEAD's `keep_days == 0` gate, preserved verbatim.
         if keep_days == 0:
             return 0
-        now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
         # Retain terminal proposals for ``keep_days`` (data-model §4). The
         # created timestamps are uniform ISO-8601 UTC strings, so a lexical
         # ``created < cutoff`` comparison is chronological.
         cutoff = (now - timedelta(days=keep_days)).isoformat()
-        conn = self._conn()
         before = conn.execute(
             "SELECT COUNT(*) AS n FROM proposals WHERE status != 'pending' "
             "AND created < ?", (cutoff,)).fetchone()["n"]
