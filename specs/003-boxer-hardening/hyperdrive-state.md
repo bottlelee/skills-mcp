@@ -2,7 +2,7 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **⏸ PAUSED（用户指示 2026-12-25：T026 完成后暂停等待指示）**——已完成 T001–T026；下一待派＝T027（audit-store end-state assertions，扩展 test_sibling_invalidation_batch.py）
+- current_stage: **▶ RESUMED（用户指示「继续剩余任务」）**——已完成 T001–T026；r028＝T027 dispatch 中。**Skill reload v6 同步**：per-task subagent 已固化入 skill 步骤 5；后续 boxer-accept dispatch 强制 `GATE: PASS/FAIL (<n> blocking)` 末行格式（规则 6）；每个 per-task prompt 显式注入规则 8 证据纪律＋规则 10 验收纪律。
 - rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 43, boxer-accept: 0}
 
 ## 暂停点状态（等待用户指示）
