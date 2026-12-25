@@ -231,6 +231,7 @@ def _make_uncapped_control(monkeypatch, tmp_path_factory, kind):
     data-model.md §6 row 1) running identical seeds — payload-measurement
     instrument for the rejected seed plus proof that the fourth seed's content
     is itself validly acceptable."""
+    monkeypatch.delenv(KNOB, raising=False)
     config = make_config(monkeypatch, tmp_path_factory, kind=kind)
     service = SkillsService(config, make_backend(config))
     return config, service
