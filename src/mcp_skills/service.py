@@ -31,6 +31,15 @@ ACTION_DELETE = "delete"
 ACTION_MOVE = "move"
 ACTION_RESTORE = "restore"
 
+# FR-010 pending-cap counting class (data-model.md §4 / lifecycle §3): a stored
+# proposal counts toward MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE iff its
+# recorded status is live-pending ("pending") or expired-marked-but-not-yet-
+# pruned ("expired" — deliberate: it keeps consuming quota until pruned or
+# discarded, Edge "Cap accounting"); applied/discarded/invalidated are resolved
+# and never count. Vocabulary per lifecycle §1: these five strings are the whole
+# recorded-status universe; no sixth status string exists (or may be introduced).
+UNRESOLVED_PROPOSAL_STATUSES = frozenset({"pending", "expired"})
+
 
 # Metadata size gate (boxer #2/#3): reason / notes / session are caller-controlled
 # and, unlike the skill body (capped at 50 KB in store/skill.py), were unbounded.
@@ -506,6 +515,105 @@ class SkillsService:
                              "propose(action=delete) 淘汰一個再試"),
                 }
 
+        # ---- FR-010 pending-cap critical section (T034 / D-01) ----------------
+        # contracts/proposal-lifecycle-contracts.md §3 Atomic-unit rule, verbatim:
+        # "one propose call computes `existing_unresolved(scope) + len(new_records_this_call)` inside the serialization boundary — sqlite: single BEGIN IMMEDIATE transaction formed by scope_write_lock(scope) + backend.transaction() (count and inserts share the transaction; autocommit connections prevent implicit-txn races); local: scope flock held across count+writes."
+        # The unresolved-count is computed INSIDE this boundary, never pre-computed
+        # outside (plan UV-a). A rejection stores NOTHING — including half companion
+        # sets of a forced delete (FR-010 fail-before-store / no-half-created-set
+        # invariant). No new GC trigger and no new lock ordering: the same two
+        # primitives apply() already uses, acquired in the same fixed order
+        # scope→txn; per-skill flocks are never taken on this path (the propose
+        # handlers only read skills and write proposal records), so the single
+        # acquisition cannot self-deadlock. Scope choice: counting/locking ride the
+        # PROPOSAL's own recorded scope — every record this call creates (companions
+        # included) lands in that same scope, which is also where local stores its
+        # files and what sqlite rows carry in ``proposals.scope``.
+        with self.backend.scope_write_lock(scope):
+            with self.backend.transaction():
+                rejection = self._pending_cap_gate(
+                    action=action, scope=scope, skill_id=skill_id, force=force)
+                if rejection is not None:
+                    # fail-before-store: the gate returns before ANY write of this
+                    # call; dict-return channel per error-catalog §1.1 row 1 /
+                    # preamble CAP_REACHED precedent (rejections never raise).
+                    return rejection
+                return self._propose_dispatch(action, pid, now, expires, scope,
+                                              skill_id, content, reason,
+                                              target_version, target_scope,
+                                              session, force)
+
+    def _unresolved_count(self, scope: str) -> int:
+        """Committed unresolved-proposal count for ``scope`` (data-model.md §4):
+        live-pending ∪ expired-marked-unpruned records; applied/discarded/invalidated
+        never count. Rides the shipped read API only — identical on both backends by
+        construction (NFR-004). Called INSIDE the propose critical section, so the
+        count is never stale relative to this call's own inserts (lifecycle §3:
+        "the unresolved-count is computed *inside* that boundary")."""
+        return sum(1 for p in self.backend.list_proposals(scope)
+                   if p.get("status") in UNRESOLVED_PROPOSAL_STATUSES)
+
+    def _pending_cap_gate(self, *, action: str, scope: str,
+                          skill_id: str | None, force: bool):
+        """FR-010 pending-cap gate — runs INSIDE the propose critical section
+        (``scope_write_lock`` + ``transaction()``), BEFORE any record of this call
+        exists.
+
+        Computes ``existing_unresolved(scope) + len(new_records_this_call)`` and,
+        when the sum EXCEEDS ``MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE``, rejects
+        the WHOLE call with ``PENDING_CAP_REACHED`` (error catalog §1.1 row 1 pins
+        the field set: ``{ok:false, error, message, scope, count, cap}`` + optional
+        ``next`` — no wrong-family guidance fields; nothing of this call is stored).
+        Comparison is strict ``>``: the equality boundary (sum == cap) accepts. Cap
+        ``0`` = unlimited only as an explicit operator choice (§3.1 row 1); negatives
+        are already clamped to 0 by ``_get_int(lo=0)`` so they behave as that
+        explicit unlimited choice (lifecycle §3 "Cap accounting under defaults").
+
+        A forced delete's companion update set counts as ONE unit (FR-010 no-half-
+        created-proposal-set invariant): planned size = 1 delete + one parsed
+        dependent update each. Fail-closed unparseable candidates never become
+        companions — ``_propose_delete`` refuses the whole call while any remain
+        (dependency-validation.md §4) — so they cannot make this count under-count;
+        non-forced deletes create exactly one record (the companion loop only runs
+        under force, and an ordinary delete with blockers never reaches a write)."""
+        cap = self.config.max_pending_proposals_per_scope
+        if cap <= 0:
+            return None                    # explicit operator choice: unlimited
+        existing = self._unresolved_count(scope)
+        planned = 1                        # every accepted call stores one record…
+        if action == ACTION_DELETE and force:
+            dependents, _unparseable = self._dependents_blocking(scope, skill_id)
+            planned += len(dependents)     # …a forced delete adds its companion set
+        if existing + planned <= cap:      # strict > rejects; equality accepts
+            return None
+        # §1.1 row 1 field-set pin — count context mirrors the active-skill
+        # precedent's semantics ("count" = current unresolved count at rejection);
+        # wrong-family fields (eviction/merge guidance) are prohibited here because
+        # they do not reduce the unresolved-proposal count; `next` points only at
+        # the real levers named by lifecycle §3 (discard + retention knobs).
+        return {
+            "ok": False,
+            "error": "PENDING_CAP_REACHED",
+            "message": (f"{scope} scope reached the unresolved-proposal cap "
+                        f"({existing}/{cap}; counting class = live-pending ∪ "
+                        f"expired-marked-unpruned, data-model §4). This propose "
+                        f"would add {planned} record(s), exceeding "
+                        f"MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE={cap}. "
+                        f"Fail-before-store: nothing of this call was stored."),
+            "scope": scope,
+            "count": existing,
+            "cap": cap,
+            "next": ("釋放配額的真實槓桿（lifecycle §3：operator levers = discard + "
+                     "retention knobs）：對既有提案 apply 或 discard（捨棄）；或由操作員"
+                     "調高 MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE；或設定正值的 "
+                     "MCP_SKILLS_PROPOSAL_KEEP_DAYS，讓終結記錄經保留期清除。"),
+        }
+
+    def _propose_dispatch(self, action, pid, now, expires, scope, skill_id,
+                          content, reason, target_version, target_scope,
+                          session, force):
+        """Action-specific validation + handler call — executed INSIDE the FR-010
+        pending-cap critical section (body unchanged from pre-T034 propose())."""
         # ---- action-specific validation ----
         if action == ACTION_CREATE:
             return self._propose_create(pid, now, expires, scope, skill_id,

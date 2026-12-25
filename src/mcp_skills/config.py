@@ -57,6 +57,7 @@ class Config:
     audit_keep_days: int
     runs_limit: int
     max_skills_per_scope: int       # 0 = unlimited
+    max_pending_proposals_per_scope: int   # FR-010; 0 = unlimited (explicit operator choice only)
     stale_days: int
     archive_keep_days: int
     http_port: int
@@ -116,6 +117,16 @@ def load_config() -> Config:
         audit_keep_days=_get_int("MCP_SKILLS_AUDIT_KEEP_DAYS", 0, lo=0),
         runs_limit=_get_int("MCP_SKILLS_RUNS_LIMIT", 200, lo=0),
         max_skills_per_scope=_get_int("MCP_SKILLS_MAX_SKILLS_PER_SCOPE", 50, lo=0),
+        # FR-010 pending cap (T034 / data-model.md §6 row 1; error catalog §3.1
+        # row 1): maximum unresolved proposals per scope — counting class =
+        # live-pending ∪ expired-marked-unpruned (data-model.md §4). Default
+        # 500 (spec A3); `lo=0` clamps negatives to 0 (lifecycle §3); `0` =
+        # unlimited ONLY as an explicit operator choice. Enforcement lives in
+        # the service.py propose critical section — count+insert inside ONE
+        # atomic unit (plan D-01 / UV-a). Naming parallels the active-skill knob
+        # (constitution §V convention; error catalog §3.1 row 1).
+        max_pending_proposals_per_scope=_get_int(
+            "MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE", 500, lo=0),
         stale_days=_get_int("MCP_SKILLS_STALE_DAYS", 90, lo=0),
         archive_keep_days=_get_int("MCP_SKILLS_ARCHIVE_KEEP_DAYS", 180, lo=0),
         http_port=_get_int("MCP_SKILLS_HTTP_PORT", 9527, lo=1, hi=65535),
