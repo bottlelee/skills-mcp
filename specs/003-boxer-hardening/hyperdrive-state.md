@@ -2,9 +2,14 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ RESUMED + PARALLEL×3（用户指示 2026-12-25）**——已完成 T001–T031；W1 派发中＝T032 ∥ T038 ∥ T046
+- current_stage: **▶ RESUMED + SERIAL×1（用户指示 2026-12-25：并行度回调至 1；在跑的 W1 三棒保持至完成）**——已完成 T001–T031；W1 in-flight＝T032/T038/T046（r033–r035）
 
-## Parallel Policy v2（并行度 3，冲突防护）
+## Parallel Policy 变更记录
+- **v2（并行度 3）已被用户回调**：W1（T032∥T038∥T046）按 v2 规则完成并 close-gate 后，**恢复串行 queue depth 1**——后续 task 逐一派发直至 T062。
+- 串行恢复后的简化：tasks.md 回归 agent 直改直commit（checkbox+record sub-bullet，单写者天然成立）；容器 tag/全量对賬回归标准 per-task 模板（agent scoped＋收尾全量）。v2 期间产生的三份 record（/tmp/opencode/t03{2,8}-record.md、t046-record.md）仍由 orchestrator close-gate 时机械转录（W1 agents 未触 tasks.md）。
+- 依赖序不变：close-gate 后 T034 解锁（T031✓+T032✓）先行；后续按 hard-deps/RED-first 链线性排程。
+
+## Parallel Policy v2 原文（存档——W1 适用规则）
 1. **测试类 task**：≤3 并行；批内 pairwise-disjoint 新文件；仅 scoped 容器验证（unique tag `mcp-skills-tXXX`、禁 `make` target——IMAGE 名硬编码会撞 tag＋context）、禁全量跑；orchestrator wave-close 统一对賬归因。
 2. **Src-modifying task**：独占串行（shared worktree＋build context 会把 in-flight src 编辑泄漏进并发 agent 的镜像证据——mid-edit 污染不可接受）。solo slot 排程按依赖链插入。
 3. **tasks.md 单写者**：并行批内禁 edit/commit（读改写竞态互 clobber）；agent record → `/tmp/opencode/tXXX-record.md`＋回报附逐字文本，orchestrator wave-close 串行机械转录入 tasks.md（内容作者仍为 agent）。
