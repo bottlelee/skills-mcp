@@ -2,7 +2,7 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ RESUMED + SERIAL×1（用户指示 2026-12-25：并行度回调至 1；在跑的 W1 三棒保持至完成）**——已完成 T001–T031；W1 in-flight＝T032/T038/T046（r033–r035）
+- current_stage: **▶ SERIAL×1 retry（用户指示 retry 2026-12-26）**——已完成 T001–T031；W1 三棒全部 cancelled（未 commit、record 未写）→ partial artifacts 存档 `/tmp/opencode/wip-w1-cancelled/`；r036＝T032 retry（round=2，serial template）派发中；T038/T046 retry 随后排程
 
 ## Parallel Policy 变更记录
 - **v2（并行度 3）已被用户回调**：W1（T032∥T038∥T046）按 v2 规则完成并 close-gate 后，**恢复串行 queue depth 1**——后续 task 逐一派发直至 T062。
