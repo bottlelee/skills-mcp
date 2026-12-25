@@ -377,3 +377,493 @@ def test_corrected_retry_after_failed_apply_succeeds_cleanly(backend):
         f"{res.get('invalidated')!r}")
     assert _record(service, u2["proposal_id"])["status"] == "invalidated"
     assert _record(service, u1["proposal_id"])["status"] == "invalidated"
+
+
+# ============================================================================
+# T027 / C-2 — audit-store end-state assertion family (SC-006 extension)
+# ============================================================================
+#
+# Governing text (frozen sources, consumed verbatim):
+#
+# * tasks.md T027: fault-injection tests assert the END STATE INCLUDING THE
+#   AUDIT STORE on both backends; pinned batch order **status-batch-then-audit**;
+#   OQ-006 worst-case assertion — "a crash between status-flush and audit-append
+#   yields 'apply landed without its audit row — recoverable from history/runs
+#   records', while 'a recorded-but-not-landed commit can never occur'".
+# * contracts/proposal-lifecycle-contracts.md §4 Audit-coupling row (binding):
+#   "The hoisted apply-audit append is itself part of this atomic batch, never an
+#   independent immediate write: sqlite writes it inside the same single BEGIN
+#   IMMEDIATE transaction (a failure rolls the audit record back with everything
+#   else); LocalFS stages the audit append in the staged-commit buffer alongside
+#   the proposal-status mutations and flushes it under held locks at clean exit,
+#   in the pinned order **status-batch-then-audit**. The residual crash window
+#   between status-flush and audit-append is covered by the OQ-006 documented
+#   prefix-window disclosure (worst case: an apply landed without its audit row —
+#   recoverable from history/runs records; a recorded-but-not-landed commit can
+#   never occur). SC-006 fault-injection tests MUST assert end state including
+#   the audit store on both backends."
+# * plan.md D-02 / research.md R2 fix-design (order phrase consistency verified
+#   pre-authoring per T027 — all three artifacts read ``status-batch-then-audit``;
+#   R2 additionally records that the residual flush-phase prefix window is
+#   "unobservable to any API-level assertion", which is why the worst-case shape
+#   below is pinned via a constructed window state + oracle rather than a live
+#   kill, and why the injection seams here assert only engine-shared surfaces).
+# * triage-log r4 FP-P1 verdict: ``status-batch-then-audit`` pinned for
+#   one-sided crash safety — worst case = apply landed but audit row missing
+#   (recoverable via history/runs + OQ-006 honest disclosure), never a phantom-
+#   commit record. Frozen v2.0 C-item 2 / B-table P-A carry the same obligation.
+#
+# The invariant that makes "a recorded-but-not-landed commit can never occur"
+# true **by assertion design** (T027 acceptance) is ``_assert_no_phantom_commit_
+# records``: every end state produced by this family is swept with a full-store
+# scan asserting that each ``op=apply`` audit row's claims are backed by landed
+# store reality — the claimed proposal record shows ``applied`` (+``applied_at``),
+# any version claim is present in the active skill, and every listed sibling
+# actually persisted ``invalidated``. A missing audit row is NEVER a violation
+# (that direction is the disclosed OQ-006 window: landed-without-row ⇒ must stay
+# recoverable from history/runs records — asserted positively below); only a
+# false claim would fail the sweep. The scan's non-vacuity is itself proven in
+# test 4 by planting a fabricated claim and requiring the oracle to catch it.
+#
+# RED-accounting separation vs T026 (module docstring): the sibling-status
+# dimension of injected failures belongs to T026's t1/t2/t4 local legs (RED
+# today, attributed to T028 ordering move / T029 staged commit). This family
+# therefore asserts only engine-shared end-state surfaces that are GREEN today
+# on BOTH legs and must stay green through T028/T029 — audit-store content
+# identity on every failure path, own-record containment (u1 stays ``pending``),
+# the coupled success row, and the OQ-006 window classification. Zero skip/
+# skipif markers; dual-backend via conftest::backend (NFR-004).
+
+
+def _audit_store_snapshot(service, kind: str) -> dict:
+    """Full audit-store snapshot in each backend's storage-native form.
+
+    local  — every ``<scope_root>/audit.jsonl`` parsed into normalized row
+             dicts plus the literal file bytes per root (append-only byte
+             identity per Constitution III); sqlite — full ``audit`` table dump
+             ordered by rowid with ``invalidated_json`` decoded back into the
+             canonical ``invalidated`` list so rows compare engine-agnostically
+             (the two engines' normalized key sets match 1:1). Mirrors the
+             T026 ``_snapshot`` two-layer house pattern.
+    """
+    rows: list[dict] = []
+    raw_files: dict[str, bytes] = {}
+    if kind == "local":
+        b = service.backend
+        for label, root in (("global", b.home), ("project", b.project)):
+            if root is None:
+                continue
+            path = Path(root) / "audit.jsonl"
+            if not path.is_file():
+                continue
+            blob = path.read_bytes()
+            raw_files[label] = blob
+            for line in blob.decode("utf-8").splitlines():
+                if line.strip():
+                    rows.append(json.loads(line))
+    else:
+        conn = service.backend._conn()
+        for r in conn.execute("SELECT * FROM audit ORDER BY rowid"):
+            d = dict(r)
+            d["invalidated"] = json.loads(d.pop("invalidated_json", None) or "[]")
+            rows.append(d)
+    return {"rows": rows, "raw_local_bytes": raw_files}
+
+
+def _assert_audit_store_unchanged(before: dict, service, kind: str, *,
+                                  event: str) -> None:
+    """Assert an operation appended NOTHING to the audit store (both backends).
+
+    local compares literal file bytes per scope root AND parsed rows; sqlite
+    compares full table rows field-wise — its storage-native byte identity. A
+    violation names whether rows appeared, vanished, or mutated.
+    """
+    after = _audit_store_snapshot(service, kind)
+    problems: list[str] = []
+    if len(after["rows"]) != len(before["rows"]):
+        problems.append(f"row count {len(before['rows'])} → "
+                        f"{len(after['rows'])}")
+    n = min(len(before["rows"]), len(after["rows"]))
+    for i in range(n):
+        if before["rows"][i] != after["rows"][i]:
+            problems.append(f"row[{i}] mutated: "
+                            f"{_field_changes(before['rows'][i], after['rows'][i])}")
+    for extra_i in range(n, len(after["rows"])):
+        problems.append(f"appended row[{extra_i}]: {after['rows'][extra_i]!r}")
+    for pid, blob in before["raw_local_bytes"].items():
+        if after["raw_local_bytes"].get(pid) != blob:
+            problems.append(f"{pid}/audit.jsonl raw bytes diverged")
+    assert not problems, (
+        f"{event} must append nothing to the audit store "
+        f"(lifecycle §4 Audit-coupling / zero-write discipline), but: "
+        f"{'; '.join(problems)}")
+
+
+def _assert_no_phantom_commit_records(service, kind: str, *, event: str) -> None:
+    """Full-store phantom-commit sweep — the executable encoding of
+    "a recorded-but-not-landed commit can never occur" (T027 acceptance;
+    triage r4 FP-P1 one-sided safety).
+
+    For EVERY ``op=apply`` audit row currently stored, the claims it records
+    must be backed by landed store reality:
+
+    1. the claimed proposal record exists and shows status ``applied`` with a
+       recorded ``applied_at`` (the commit the audit attests actually landed);
+    2. when the row carries a version claim (create/update/rollback family),
+       the active skill exists at ≥ that version;
+    3. every proposal id in the row's ``invalidated`` list persisted
+       ``invalidated`` — the coupled batch report agrees with what is stored.
+
+    Evaluated over the family's controlled end-state windows (no later ops may
+    mutate these records). A MISSING audit row never fails this sweep — that
+    direction is the disclosed OQ-006 window and is pinned positively instead;
+    only a recorded claim without its landing would be a phantom commit.
+    """
+    snap = _audit_store_snapshot(service, kind)
+    for i, r in enumerate(snap["rows"]):
+        if r.get("op") != "apply":
+            continue
+        where = f"row[{i}] (proposal_id={r.get('proposal_id')!r})"
+        pid = r.get("proposal_id")
+        assert pid is not None, f"phantom-sweep: apply row {where} lacks a proposal id"
+        rec = service.get_proposal(pid)
+        assert rec is not None and rec["status"] == "applied" \
+            and rec.get("applied_at"), (
+            f"PHANTOM COMMIT in the audit store at {event}: apply row {where} "
+            f"records a commit the proposal store does not show as landed — "
+            f"record={rec!r} (lifecycle §4 Audit-coupling: "
+            f"'a recorded-but-not-landed commit can never occur')")
+        nv = r.get("new_version")
+        if nv is not None:
+            sk = service.backend.get_skill(r["scope"], r["skill_id"])
+            assert sk is not None and sk.version >= nv, (
+                f"phantom version claim at {event}: row {where} claims "
+                f"version {nv!r} but the active skill shows "
+                f"{getattr(sk, 'version', None)!r}")
+        for qid in r.get("invalidated") or []:
+            q = service.get_proposal(qid)
+            assert q is not None and q["status"] == "invalidated", (
+                f"phantom batch claim at {event}: row {where} lists sibling "
+                f"{qid!r} as invalidated but the store shows "
+                f"{q['status'] if q else 'missing'!r}")
+
+
+# --- 5. refusal with siblings present: zero audit rows, u1 contained --------
+
+def test_refused_apply_appends_no_audit_row_with_siblings_present(backend):
+    """T027 leg 1 — the PROPOSAL_STALE refusal with sibling pendings present,
+    end state asserted INCLUDING THE AUDIT STORE on both backends: the failed
+    apply appends nothing to either backend's audit store (sqlite rolls any
+    batch-internal write back with its single BEGIN IMMEDIATE; local never
+    reaches the per-branch ``_write_audit`` because the base check raises
+    first), the refused proposal itself stays ``pending``, and the full-store
+    phantom sweep passes over the resulting end state.
+
+    GREEN-first by design on both legs today and durable through T028/T029:
+    with the D-02 ordering move + staged commit, a failed apply flushes nothing
+    anywhere — including the audit store (T029 acceptance names this family).
+    The sibling-status dimension of the same scenario is T026 t1's signature
+    (local RED today, F5) and is deliberately not re-asserted here so the two
+    tasks' RED accounting stays separable."""
+    config, service, kind = backend
+    _seed(service, "global", "svc")
+
+    u1 = _propose_update(service, "svc", "doomed u1 — audit leg")
+    u2 = _propose_update(service, "svc", "bystander u2 — audit leg")
+
+    # Base moves out from under u1 while both pendings stay live (the quickstart
+    # §2 F5 row shape via the T026 house helper — product API only).
+    _move_base_out_of_band(service, kind, "svc", "moved by other writer")
+
+    audit_before = _audit_store_snapshot(service, kind)
+    u1_before = _record(service, u1["proposal_id"])
+
+    with pytest.raises(ServiceError) as ei:
+        service.apply(u1["proposal_id"], session="t")
+    assert ei.value.code == "PROPOSAL_STALE", ei.value.code  # A9 verbatim code
+
+    _assert_audit_store_unchanged(audit_before, service, kind,
+                                  event="refused apply(PROPOSAL_STALE) with siblings present")
+    assert not [r for r in _audit_store_snapshot(service, kind)["rows"]
+                if r.get("proposal_id") == u1["proposal_id"]], (
+        "the refused proposal must have ZERO audit rows — it never committed")
+
+    # Own-record containment: the refusal wrote nothing about u1 either.
+    assert _record(service, u1["proposal_id"]) == u1_before and \
+        _record(service, u1["proposal_id"])["status"] == "pending", (
+        "refused apply mutated its own proposal record")
+
+    _assert_no_phantom_commit_records(
+        service, kind, event="post-refusal(PROPOSAL_STALE) end state")
+
+
+# --- 6. injected failure at the audit boundary: nothing is recorded ----------
+
+def test_injected_audit_boundary_failure_records_nothing(backend, monkeypatch):
+    """T027 leg 2 — fault injection exactly AT the status-batch↔audit-append
+    boundary (the seam that defines the OQ-006 window): ``_write_audit`` raises
+    when it is handed u1's apply record, simulating the audit append failing /
+    the process dying at that point. End state asserted INCLUDING THE AUDIT
+    STORE on both backends:
+
+    * zero new audit rows anywhere — sqlite rolls its whole BEGIN IMMEDIATE
+      block back ("a failure rolls the audit record back with everything
+      else"); local never persists a partial/torn row (the injection fires at
+      method entry, before any atomic append);
+    * u1 stays ``pending`` on both engines — no recorded claim, no terminal
+      transition for a batch that did not complete;
+    * the full-store phantom sweep passes: with nothing recorded there is by
+      definition nothing recorded-but-not-landed.
+
+    Injection-efficacy counter (standing-rule-7 pattern): ``fired >= 1`` — a
+    run where the injection never reached the audit boundary FAILS, never
+    silently passes. The seam is patched at the service-level ``_write_audit``
+    funnel matched on the proposal id inside the call arguments, so it stays
+    effective when T028 hoists the per-branch calls into one post-invalidation
+    write (the task text names ``_write_audit`` as the hoisted unit) and works
+    against either backend's staging internals.
+
+    Scope note: engine-DIVERGENT surfaces are deliberately not asserted here —
+    today (and after T029 on local) a failure past ``put_skill``/history leaves
+    the substance landed while sqlite rolls it back; that asymmetry is the
+    FS-inherent residual OQ-006 documents ("unobservable to any API-level
+    assertion" — research R2), and its tolerated classification is pinned in
+    test 8 below. The sibling-status dimension of this seam is T026 t1/t2's RED
+    signature (local, F5) — not re-asserted here for accounting separation."""
+    config, service, kind = backend
+    _seed(service, "global", "svc")
+
+    u1 = _propose_update(service, "svc", "boom payload — audit boundary")
+    u2 = _propose_update(service, "svc", "bystander u2 — audit boundary")
+
+    real_write_audit = service._write_audit
+    fired = {"n": 0}
+
+    def exploding_write_audit(*args, **kwargs):
+        # Match on the proposal id wherever it appears in the call (robust to
+        # argument reshuffling); only u1's apply record detonates — seed rows
+        # and other proposals pass through to the real funnel.
+        haystack = " ".join(map(repr, args)) + " " + repr(kwargs)
+        if u1["proposal_id"] in haystack:
+            fired["n"] += 1
+            raise RuntimeError("injected audit-boundary failure (OQ-006 window)")
+        return real_write_audit(*args, **kwargs)
+
+    # Fixture-scoped patch (auto-restored at teardown; the post-failure
+    # assertions below only read store state, never write through the funnel).
+    monkeypatch.setattr(service, "_write_audit", exploding_write_audit)
+    audit_before = _audit_store_snapshot(service, kind)
+    with pytest.raises(RuntimeError, match="audit-boundary failure"):
+        service.apply(u1["proposal_id"], session="t")
+
+    assert fired["n"] >= 1, (
+        "the injection never reached the audit boundary — this run proves "
+        "nothing about the OQ-006 window and must FAIL, not pass silently")
+
+    _assert_audit_store_unchanged(audit_before, service, kind,
+                                  event="audit-boundary-injected apply failure")
+    assert not [r for r in _audit_store_snapshot(service, kind)["rows"]
+                if r.get("proposal_id") == u1["proposal_id"]], (
+        "a failed audit append must leave ZERO recorded claim for u1 — "
+        "'a recorded-but-not-landed commit can never occur'")
+
+    rec = _record(service, u1["proposal_id"])
+    assert rec["status"] == "pending" and not rec.get("applied_at"), (
+        f"in-block audit failure must leave the proposal pending: {rec!r}")
+
+    _assert_no_phantom_commit_records(
+        service, kind, event="post-injection(audit-boundary) end state")
+
+
+# --- 7. success path: the coupled audit row tells the truth ------------------
+
+def test_success_audit_row_couples_real_invalidated_batch(backend):
+    """T027 leg 3 — observable consequence of the Audit-coupling guarantee on
+    the happy path, both backends: a successful apply with sibling pendings
+    lands EXACTLY ONE new audit row for the applied proposal, appended after
+    an untouched prior store (append-only prefix identity — Constitution III),
+    and that row's content matches landed reality field-for-field:
+
+    * ``invalidated`` == the real batch {u2, u3} AND each listed sibling
+      actually persisted ``invalidated`` in the proposal store (the coupled
+      report agrees with what is stored — no phantom or missing entries);
+    * the version claim lands (active skill at v2) and the history/recovery
+      surface independently carries it (version-2 row digest == the proposal's
+      declared ``content_sha256``) — the "recoverable from history/runs
+      records" half of the OQ-006 disclosure stays true by construction;
+    * field-level audit content asserted explicitly (op/action/scope/skill/
+      version/reason/session), T = timestamp excluded from strict equality.
+
+    GREEN-first regression net on both legs today (the current flow already
+    writes the real list through ``_write_audit``) that stays green through
+    T028/T029 — their hoisted single audit write "receives the real
+    ``invalidated`` list" with unchanged shape, flushed status-batch-then-audit."""
+    config, service, kind = backend
+    _seed(service, "global", "svc")
+
+    u1 = _propose_update(service, "svc", "u1 audit-coupled payload")
+    u2 = _propose_update(service, "svc", "u2 bystander")
+    u3 = _propose_update(service, "svc", "u3 bystander")
+
+    rec_u1 = service.get_proposal(u1["proposal_id"])
+    audit_before = _audit_store_snapshot(service, kind)
+
+    res = service.apply(u1["proposal_id"], session="audit-couple-t")
+    assert res["ok"], res
+
+    after = _audit_store_snapshot(service, kind)
+
+    # Append-only prefix identity: every pre-existing row survives byte/field-
+    # identical, in order; exactly one new row was appended for this apply.
+    assert len(after["rows"]) == len(audit_before["rows"]) + 1, (
+        f"expected exactly ONE new audit row for the successful apply: "
+        f"{len(audit_before['rows'])} → {len(after['rows'])}")
+    assert after["rows"][:-1] == audit_before["rows"], (
+        "a successful apply must not mutate or reorder pre-existing audit rows")
+
+    added = dict(after["rows"][-1])
+    ts = added.pop("ts", None)
+    assert ts, f"audit row lacks a timestamp: {added!r}"
+    expected_invalidated = {u2["proposal_id"], u3["proposal_id"]}
+    landed_invalidated = set(added.pop("invalidated") or [])
+    assert landed_invalidated == expected_invalidated, (
+        f"coupled audit row must carry the REAL invalidated batch: "
+        f"{sorted(landed_invalidated)} != {sorted(expected_invalidated)}")
+
+    # Explicit field-level content assertions (audit shape unchanged per T028).
+    assert added["op"] == "apply", added
+    assert added["action"] == "update", added
+    assert added["proposal_id"] == u1["proposal_id"], added
+    assert added["scope"] == "global" and added["skill_id"] == "svc", added
+    assert added["new_version"] == 2, f"version claim wrong: {added!r}"
+    assert added["reason"] == rec_u1["reason"], added
+    assert added["session"] == "audit-couple-t", added
+
+    # The claims land in the store: version present at the claimed level …
+    row = service.backend.get_skill("global", "svc")
+    assert row is not None and row.version >= 2, (
+        f"version claim did not land with the batch: {row!r}")
+    # … and the recovery surface independently carries it — OQ-006's
+    # "recoverable from history/runs records" half, asserted positively so a
+    # future refactor that drops the history write alongside an audit hoist is
+    # caught even while the audit row itself looks fine.
+    hist = service.backend.get_history("global", "svc")
+    assert any(h["version"] == 2 and
+               h["content_sha256"] == rec_u1["content_sha256"] for h in hist), (
+        f"history recovery evidence missing for the landed version: {hist!r}")
+
+    # Full-store phantom sweep over the success end state: every recorded
+    # claim — including this new coupled row's — is backed by landed reality.
+    _assert_no_phantom_commit_records(
+        service, kind, event="post-success(audit-coupled) end state")
+
+
+# --- 8. OQ-006 worst case: the window shape is tolerated and recoverable -----
+
+def test_oq006_window_shape_is_recoverable_and_never_phantom(backend):
+    """T027 leg 4 — the OQ-006 worst-case assertion itself, executable on both
+    backends today. Contract §4 Audit-coupling row, verbatim: *"The residual
+    crash window between status-flush and audit-append is covered by the OQ-006
+    documented prefix-window disclosure (worst case: an apply landed without its
+    audit row — recoverable from history/runs records; a recorded-but-not-landed
+    commit can never occur)."*
+
+    research R2 records that this flush-phase residual is "unobservable to any
+    API-level assertion" on today's per-call-commit local backend (it becomes
+    the T029 staged-flush prefix window after D-02 lands) — so the state a kill
+    -9 between status-flush and audit-append would leave behind is CONSTRUCTED
+    here through the product's own store APIs, faithfully: substance landed at
+    the claimed version + history row carrying the proposal's declared digest +
+    the full status batch flushed (u2 invalidated, u1 applied+applied_at) +
+    ZERO new audit rows. Then both oracle legs are asserted over that end state:
+
+    1. tolerated-shape classification — the append-only store gained nothing
+       and nothing was torn (atomic-append discipline holds even inside the
+       window), and the full-store phantom sweep PASSES: a landed apply with a
+       missing audit row is never flagged; only false claims would be. That is
+       precisely "a recorded-but-not-landed commit can never occur" while the
+       opposite direction stays within the disclosed, recoverable window;
+    2. recoverability — from history/runs surfaces alone the landing fully
+       reconstructs: version-2 history row with the proposal's ``content_sha256``,
+       active skill at v2 carrying the applied content, and both proposal
+       records showing their flushed statuses. No audit row is needed to prove
+       WHAT landed — which is what makes the window recoverable per OQ-006.
+
+    A non-vacuity leg closes the test: a fabricated ``op=apply`` claim for a
+    record that did NOT land must make the sweep raise — proving the oracle
+    actively enforces impossibility instead of passing vacuously."""
+    config, service, kind = backend
+    _seed(service, "global", "svc")
+
+    u1 = _propose_update(service, "svc", "window payload u1")
+    u2 = _propose_update(service, "svc", "bystander u2 — window state")
+    rec_u1 = service.get_proposal(u1["proposal_id"])
+
+    audit_before = _audit_store_snapshot(service, kind)
+
+    # --- construct the exact post-crash residue (product store APIs only) ----
+    # What apply's batch would have made durable BEFORE reaching the audit
+    # append: substance at v2 …
+    service.backend.put_skill(
+        "global", "svc", rec_u1["content"], 2,
+        "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00")
+    # … the history row that carries the recovery evidence (the same record
+    # shape ``_append_history`` writes inside every versioned apply branch) …
+    service.backend.append_history("global", "svc", {
+        "version": 2, "ts": "2026-01-01T00:00:01+00:00", "action": "update",
+        "reason": rec_u1["reason"], "source": "agent", "session": "",
+        "prev_sha256": rec_u1["base_sha256"],
+        "content_sha256": rec_u1["content_sha256"],
+        "content": rec_u1["content"],
+    })
+    # … and the full status batch flushed (the pinned order's FIRST phase).
+    service.backend.set_proposal_status(u2["proposal_id"], "invalidated")
+    service.backend.set_proposal_status(
+        u1["proposal_id"], "applied", applied_at="2026-01-01T00:00:02+00:00")
+    # … the crash hits HERE, before any audit append. Zero audit rows added —
+    # that absence IS the disclosed OQ-006 window state under test.
+
+    # Oracle leg 1 — tolerated-shape classification over the end state.
+    _assert_audit_store_unchanged(audit_before, service, kind,
+                                  event="constructed OQ-006 window state")
+    assert not [r for r in _audit_store_snapshot(service, kind)["rows"]
+                if r.get("proposal_id") == u1["proposal_id"]], (
+        "the constructed window must contain no audit row for the landed-but-"
+        "unrecorded apply — that absence is the OQ-006 disclosure, not a defect")
+
+    # The sweep PASSES on this state: missing-row direction never flagged.
+    _assert_no_phantom_commit_records(
+        service, kind, event="constructed OQ-006 window (landed, unrecorded)")
+
+    # Oracle leg 2 — recoverability from history/runs surfaces alone.
+    hist = service.backend.get_history("global", "svc")
+    assert any(h["version"] == 2 and
+               h["content_sha256"] == rec_u1["content_sha256"] for h in hist), (
+        f"OQ-006 recoverability broken: history no longer reconstructs the "
+        f"landed version without its audit row: {hist!r}")
+    row = service.backend.get_skill("global", "svc")
+    assert row is not None and row.version == 2 \
+        and row.content == rec_u1["content"], (
+        f"OQ-006 recoverability broken: active skill no longer carries the "
+        f"landed content: {row!r}")
+    r_u1 = _record(service, u1["proposal_id"])
+    assert r_u1["status"] == "applied" and r_u1.get("applied_at"), (
+        f"window construction lost its flushed status batch: {r_u1!r}")
+    assert _record(service, u2["proposal_id"])["status"] == "invalidated", (
+        "window construction lost the sibling invalidation flush")
+
+    # Non-vacuity leg — prove the oracle CATCHES a recorded-but-not-landed
+    # claim instead of passing vacuously: fabricate an apply row for u2, whose
+    # record shows ``invalidated`` (never landed an apply), and require the
+    # sweep to flag it. Deliberately last; store state is test-scoped only.
+    service.backend.append_audit([{
+        "ts": "2026-01-01T00:00:03+00:00", "op": "apply", "action": "update",
+        "proposal_id": u2["proposal_id"], "scope": "global", "skill_id": "svc",
+        "new_version": 9, "reason": "fabricated phantom for oracle probe",
+        "session": "", "invalidated": [],
+    }])
+    with pytest.raises(AssertionError) as caught:
+        _assert_no_phantom_commit_records(
+            service, kind, event="oracle non-vacuity probe (planted phantom)")
+    assert u2["proposal_id"] in str(caught.value), (
+        f"the planted phantom claim was not named by the sweep: {caught.value}")
