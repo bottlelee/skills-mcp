@@ -697,62 +697,93 @@ class LocalFSBackend(StoreBackend):
         Returns the count of PRUNED records only — existing callers/tests pin
         that meaning; marking is bookkeeping and deliberately not counted.
         Best-effort like all GC: corrupt/unparseable records are skipped, never
-        crash the sweep. Concurrency: mutations ride the per-file atomic rename
-        already used by every proposal write; the contract §6 FP-P5 pin
-        (scope-write-lock discipline for proposal-record GC) lands as a separate
-        follow-on change — this method acquires no locks today.
+        crash the sweep. Concurrency (T036 / Patch E — contract §6 "GC write
+        discipline" bullet, triage-r4 FP-P5 pin, verbatim): "LocalFSBackend GC
+        expired-marking and pruning of proposal records MUST acquire the same
+        ``scope_write_lock(scope)`` held by the D-01 propose critical section
+        and the apply batch boundary". Each root's whole sweep — BOTH phases:
+        marking writes AND prune unlinks — now runs inside that scope's lock
+        window (one acquisition per root, sequential across roots), closing the
+        §6 rationale verbatim: "unsynchronized local GC races D-01 count+insert
+        (stale counts / false rejections — NFR-004 parity divergence) and can
+        delete a record between ``_invalidate_siblings``'s list and set passes
+        ⇒ ``KeyError`` blows the whole apply batch". Lock identity:
+        ``scope_write_lock`` delegates to :meth:`_scope_lock` — this window
+        takes the very same flock on ``<scope_root>/.lock`` that D-01/apply
+        hold. Single-acquisition discipline is load-bearing, not stylistic:
+        unlike :meth:`_skill_lock`, ``_scope_lock`` carries NO re-entrancy
+        bookkeeping (flock is per-fd — a same-thread double acquisition would
+        self-deadlock), and the GC path never takes skill locks. Deadlock-free
+        because the sole production entry rides service's post-release
+        invocation: ``_gc_best_effort`` runs only after apply()'s scope+skill
+        locks are released (re-verified at HEAD 608850d — single call site,
+        service.py L1121; the triage-era "L676" anchor drifted through the
+        US1–US4 refactor but the post-release invariant holds; same window
+        shape as :meth:`gc_expired_audit`'s per-scope lock). SQLite
+        marking/pruning remains covered by its existing transaction discipline
+        (``BEGIN IMMEDIATE``, §6 sqlite clause) — sqlite.py untouched.
         """
         now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
         removed = 0
-        for root in (self.home, self.project):
+        # T036/Patch E (contract §6 "GC write discipline" pin): root↔scope
+        # pairing mirrors :meth:`scope_root` exactly, so the window below locks
+        # the SAME flock file (<root>/.lock) that the D-01 propose boundary and
+        # the apply batch acquire via scope_write_lock(scope) for these very
+        # records. One scope at a time, sequential across roots — never nested
+        # with any other lock ⇒ zero new lock ordering; single acquisition is
+        # load-bearing because _scope_lock carries no re-entrancy bookkeeping.
+        for root, scope in ((self.home, "global"), (self.project, "project")):
             if root is None:
-                continue
+                continue  # disabled project scope — same skip as before the window landed
             pdir = root / "proposals"
             if not pdir.is_dir():
+                # read-only probe stays OUTSIDE the lock window — same shape as
+                # gc_expired_audit's path check; a missing dir needs no lock.
                 continue
-            for p in pdir.glob("*.json"):
-                try:
-                    data = json.loads(p.read_text(encoding="utf-8"))
-                except (ValueError, OSError):
-                    continue  # T-6: torn/corrupt proposal file, skip
-                if not isinstance(data, dict):
-                    continue
-                # --- phase 1: FR-009 expired marking (knob-independent) -----
-                if data.get("status") == "pending":
-                    expires = _proposal_expires_or_none(data.get("expires"))
-                    if expires is not None and \
-                            now > expires + timedelta(days=_GC_GRACE_DAYS):
-                        # lifecycle §1 vocabulary — write the frozen literal,
-                        # status key ONLY (non-destructive marking).
-                        data["status"] = "expired"
-                        atomic_write_text(
-                            p, json.dumps(data, ensure_ascii=False, indent=2))
-                # --- phase 2: retention pruning -----------------------------
-                # "the early return gates retention-based pruning only; the
-                # FR-009 expired-marking duty (§2/§6) applies regardless of
-                # retention knobs" — HEAD's `keep_days == 0` gate semantics,
-                # preserved verbatim (predicate below is byte-identical to it).
-                if keep_days == 0:
-                    continue
-                if data.get("status") in ("pending",):
-                    # Unmarked pendings survive pruning at any knob setting
-                    # (lifecycle §2 row 2); a phase-1 mark above already moved
-                    # this record past the guard once its boundary was due.
-                    continue
-                raw_created = data.get("created")
-                if not isinstance(raw_created, str):
-                    continue
-                try:
-                    created = datetime.fromisoformat(
-                        raw_created.replace("Z", "+00:00"))
-                except ValueError:
-                    continue
-                if (now - created).days > keep_days:
+            with self._scope_lock(scope):
+                for p in pdir.glob("*.json"):
                     try:
-                        p.unlink()
-                        removed += 1
-                    except OSError:
-                        pass
+                        data = json.loads(p.read_text(encoding="utf-8"))
+                    except (ValueError, OSError):
+                        continue  # T-6: torn/corrupt proposal file, skip
+                    if not isinstance(data, dict):
+                        continue
+                    # --- phase 1: FR-009 expired marking (knob-independent) -----
+                    if data.get("status") == "pending":
+                        expires = _proposal_expires_or_none(data.get("expires"))
+                        if expires is not None and \
+                                now > expires + timedelta(days=_GC_GRACE_DAYS):
+                            # lifecycle §1 vocabulary — write the frozen literal,
+                            # status key ONLY (non-destructive marking).
+                            data["status"] = "expired"
+                            atomic_write_text(
+                                p, json.dumps(data, ensure_ascii=False, indent=2))
+                    # --- phase 2: retention pruning -----------------------------
+                    # "the early return gates retention-based pruning only; the
+                    # FR-009 expired-marking duty (§2/§6) applies regardless of
+                    # retention knobs" — HEAD's `keep_days == 0` gate semantics,
+                    # preserved verbatim (predicate below is byte-identical to it).
+                    if keep_days == 0:
+                        continue
+                    if data.get("status") in ("pending",):
+                        # Unmarked pendings survive pruning at any knob setting
+                        # (lifecycle §2 row 2); a phase-1 mark above already moved
+                        # this record past the guard once its boundary was due.
+                        continue
+                    raw_created = data.get("created")
+                    if not isinstance(raw_created, str):
+                        continue
+                    try:
+                        created = datetime.fromisoformat(
+                            raw_created.replace("Z", "+00:00"))
+                    except ValueError:
+                        continue
+                    if (now - created).days > keep_days:
+                        try:
+                            p.unlink()
+                            removed += 1
+                        except OSError:
+                            pass
         return removed
 
     def gc_expired_archives(self, keep_days: int, now_iso: str) -> int:
