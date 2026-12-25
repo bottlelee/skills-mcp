@@ -2,8 +2,14 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **implement — PER-TASK 派发模式（用户裁決 2026-12-25）**：保留 T001–T020 phase commits；WIP stash /tmp/opencode/wip-r021/ 供参考；r022=T021 起每 task 一个 subagent、串行 queue depth 1，至 T062
+- current_stage: **⏸ PAUSED（用户指示 2026-12-25：T026 完成后暂停等待指示）**——已完成 T001–T026；下一待派＝T027（audit-store end-state assertions，扩展 test_sibling_invalidation_batch.py）
 - rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 43, boxer-accept: 0}
+
+## 暂停点状态（等待用户指示）
+- **checkbox**：T001–T026 ＝ 26/62 [x]。per-task commits：a95c96b→…→ffa6fef(T021)→c4e39fe(T022)→4b7df23(T023)→30edca9+8d18a2a(T024+addendum)→a7e36ec(T025)→548c1ee(T026)。
+- **gate 中间态**：in-container 全量＝374P/**3F**(designed-reds ×local legs，归因 T028/T029)/4S——零回归；基线轨迹 249→271→355→365(T024 全绿)→369(T025)→374+3F。
+- **open follow-ups**：①image COPY-set gap（docs/ 不在镜像，T022 routed）留 follow-up batch；②T028 dispatch 时注入 WIP stash `/tmp/opencode/wip-r021/full-wip.patch`（被取消 agent 的 service.py/local.py US3 部分实作参考）。
+- **未变**：boxer-accept 终验仍是强制停点；三振线无触发；strike 台账不变。
 
 ## Implement per-task policy（r021 cancelled 后的新纪律）
 - r021（单体 agent）cancelled：T001–T020 三段 commits 保留（a95c96b/89e6d47/8f37e07，含容器门证据）；US3 WIP 存 /tmp/opencode/wip-r021/{full-wip.patch,tasks.md,两测试檔}——**仅参考、非权威**。
