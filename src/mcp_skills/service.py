@@ -977,27 +977,51 @@ class SkillsService:
         with self.backend.scope_write_lock(scope):
             with self.backend.skill_write_lock(scope, skill_id):
                 # One DB transaction for the whole apply (T-1 / T-7): sqlite
-                # runs put_skill + append_history + append_audit in a single
-                # BEGIN IMMEDIATE block, so concurrent writers serialize and the
-                # audit can never be left missing when a later step fails. The
+                # runs put_skill + append_history + set_proposal_status +
+                # append_audit in a single BEGIN IMMEDIATE block, so concurrent
+                # writers serialize and an in-block failure rolls the batch —
+                # including the audit row — back with everything else. The
                 # default backend is a no-op here — local already serializes via
                 # the per-skill flock above and writes each file atomically.
                 with self.backend.transaction():
+                    # D-02 ordering fix (T028 / FR-011): _do_apply runs FIRST;
+                    # only after it returns successfully do sibling pendings get
+                    # invalidated — a failed apply now writes zero status changes
+                    # anywhere (the old pre-outcome `_invalidate_siblings` call
+                    # site was the F5 defect). The trigger stays unconditional
+                    # for all six actions at this one call site; no siblings ⇒
+                    # empty list = triggered no-op.
+                    result = self._do_apply(proposal, now, session)
                     invalidated = self._invalidate_siblings(
                         proposal_id, scope, skill_id)
-                    result = self._do_apply(proposal, now, session, invalidated)
+                    result["invalidated"] = invalidated
                     # data-model.md state machine: apply -> applied. Mark this
                     # proposal terminal and record when it was applied
                     # (previously left as "pending", which also broke proposal GC).
                     self.backend.set_proposal_status(
                         proposal_id, "applied", applied_at=now.isoformat())
+                    # ONE hoisted audit write for all six actions (D-02/T028;
+                    # lifecycle §4 Audit-coupling): receives the REAL
+                    # post-invalidation list; shape unchanged — action/version
+                    # derive from proposal+result. Same lock+transaction block,
+                    # pinned order status-batch-then-audit.
+                    self._write_audit(proposal["action"], scope, skill_id,
+                                      result.get("version"),
+                                      proposal["reason"], proposal_id, session,
+                                      invalidated)
             self._regenerate_index(scope)
         self._gc_best_effort()
         # FR-020: which resources changed so the client can invalidate caches.
         result["changed_uris"] = self._apply_changed_uris(proposal_id, result)
         return result
 
-    def _do_apply(self, proposal, now, session, invalidated) -> dict:
+    def _do_apply(self, proposal, now, session) -> dict:
+        """Per-action apply logic; refusals raise BEFORE any mutation of this
+        branch (§7 zero-write discipline). The audit write no longer lives here
+        — :meth:`apply` hoists it to a single post-invalidation call for all
+        six actions (D-02/T028), so each returned dict carries the substance
+        fields only and ``invalidated`` is attached by the caller once the real
+        list exists."""
         action = proposal["action"]
         scope = proposal["scope"]
         skill_id = proposal["skill_id"]
@@ -1018,10 +1042,8 @@ class SkillsService:
             self._append_history(scope, skill_id, 1, "create", proposal["reason"],
                                  proposal["content_sha256"], proposal["content"],
                                  iso(now))
-            self._write_audit("create", scope, skill_id, 1, proposal["reason"],
-                              proposal["id"], session, invalidated)
             return {"ok": True, "scope": scope, "skill_id": skill_id,
-                    "version": 1, "invalidated": invalidated}
+                    "version": 1}
 
         if action == ACTION_UPDATE:
             current = self._current_canonical(scope, skill_id)
@@ -1039,10 +1061,8 @@ class SkillsService:
             self._append_history(scope, skill_id, new_version, "update",
                                  proposal["reason"], proposal["content_sha256"],
                                  proposal["content"], iso(now))
-            self._write_audit("update", scope, skill_id, new_version,
-                              proposal["reason"], proposal["id"], session, invalidated)
             return {"ok": True, "scope": scope, "skill_id": skill_id,
-                    "version": new_version, "invalidated": invalidated}
+                    "version": new_version}
 
         if action == ACTION_ROLLBACK:
             current = self._current_canonical(scope, skill_id)
@@ -1060,10 +1080,8 @@ class SkillsService:
             self._append_history(scope, skill_id, new_version, "rollback",
                                  proposal["reason"], proposal["content_sha256"],
                                  proposal["content"], iso(now))
-            self._write_audit("rollback", scope, skill_id, new_version,
-                              proposal["reason"], proposal["id"], session, invalidated)
             return {"ok": True, "scope": scope, "skill_id": skill_id,
-                    "version": new_version, "invalidated": invalidated}
+                    "version": new_version}
 
         if action == ACTION_DELETE:
             current = self._current_canonical(scope, skill_id)
@@ -1119,10 +1137,8 @@ class SkillsService:
                 stamp = now.astimezone(timezone.utc).strftime("%Y%m%d-%H%M%S")
                 key = f"{skill_id}__{stamp}"
             self.backend.archive_skill(scope, skill_id, key)
-            self._write_audit("delete", scope, skill_id, None,
-                              proposal["reason"], proposal["id"], session, invalidated)
             return {"ok": True, "scope": scope, "skill_id": skill_id,
-                    "version": None, "invalidated": invalidated}
+                    "version": None}
 
         if action == ACTION_MOVE:
             target = proposal["target_scope"]
@@ -1131,10 +1147,8 @@ class SkillsService:
             if self._cap_reached(target):
                 raise ServiceError("CAP_REACHED", f"{target} cap reached")
             self._move_skill(scope, target, skill_id, proposal)
-            self._write_audit("move", scope, skill_id, None,
-                              proposal["reason"], proposal["id"], session, invalidated)
             return {"ok": True, "scope": target, "skill_id": skill_id,
-                    "version": None, "invalidated": invalidated}
+                    "version": None}
 
         if action == ACTION_RESTORE:
             if self.backend.get_skill(scope, skill_id) is not None:
@@ -1144,10 +1158,8 @@ class SkillsService:
             key = proposal.get("_archive_key")
             res = self.backend.restore_skill(scope, key)
             # backend already minted the version and rebuilt history/runs
-            self._write_audit("restore", scope, skill_id, res["version"],
-                              proposal["reason"], proposal["id"], session, invalidated)
             return {"ok": True, "scope": scope, "skill_id": res["skill_id"],
-                    "version": res["version"], "invalidated": invalidated}
+                    "version": res["version"]}
 
         raise ServiceError("INVALID_ACTION", f"unknown action {action!r}")
 
