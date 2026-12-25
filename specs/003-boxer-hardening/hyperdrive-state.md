@@ -2,7 +2,14 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **⏸ PAUSED（用户指示：T031 完成后暂停）**——已完成 T001–T031；下一待派＝T032（C-1 racing-propose cap guard tests，race harness）
+- current_stage: **▶ RESUMED + PARALLEL×3（用户指示 2026-12-25）**——已完成 T001–T031；W1 派发中＝T032 ∥ T038 ∥ T046
+
+## Parallel Policy v2（并行度 3，冲突防护）
+1. **测试类 task**：≤3 并行；批内 pairwise-disjoint 新文件；仅 scoped 容器验证（unique tag `mcp-skills-tXXX`、禁 `make` target——IMAGE 名硬编码会撞 tag＋context）、禁全量跑；orchestrator wave-close 统一对賬归因。
+2. **Src-modifying task**：独占串行（shared worktree＋build context 会把 in-flight src 编辑泄漏进并发 agent 的镜像证据——mid-edit 污染不可接受）。solo slot 排程按依赖链插入。
+3. **tasks.md 单写者**：并行批内禁 edit/commit（读改写竞态互 clobber）；agent record → `/tmp/opencode/tXXX-record.md`＋回报附逐字文本，orchestrator wave-close 串行机械转录入 tasks.md（内容作者仍为 agent）。
+4. Git：只 stage own paths、index.lock 重试、禁 `git add -A`/commit -a；tests/conftest.py 及既有共享测试档批内禁改（fixture 需自置模块内）；src 本 wave 全禁改——需要则 HALT route。
+5. Wave 排程草图：W1=T032∥T038∥T046 → close-gate → solo T034（T031✓+T032 解锁）→ W2 种子波（T033/T039/T047 或按解锁收益调序）→ …；US5 五种子→T043→T044→T045、US6 T048→T049、US7 T052→T053（flips T051）、US8 T055→T056 全部 solo；polish（T057/T059/T060 audits＋T037 after T036）按序；T058 probe 轮＝绝对 solo（mutation never committed）；T062 final gate 收尾。
 
 ## 暂停点状态（等待用户指示）
 - **checkbox**：31/62 [x]。近期 per-task commits：4a092b5(T027)→7a441b1(T028)→01ca4a3(T029, US3 checkpoint gate 全绿)→909539f(T030 pin)→0deab68(T031)。
