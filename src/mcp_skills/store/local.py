@@ -4,6 +4,18 @@ Plain-text, git-friendly layout. Two lock scopes (design §7): per-skill
 ``.lock`` (flock) wrapping a skill's read-validate-write, and a scope-level
 ``.lock`` wrapping index.md rewrite + audit.jsonl append. All writes are
 temp-file + ``os.replace`` (atomic).
+
+D-02 staged-commit transactions (T029): :meth:`LocalFSBackend.transaction`
+overrides the interface no-op so an apply block's proposal-status mutations —
+plus the hoisted apply-audit append — buffer for the block duration and flush
+sequentially under the already-held locks at clean exit, in the pinned order
+**status-batch-then-audit**; any in-block failure flushes nothing. The residual
+flush-phase prefix window (a crash between status-flush and audit-append lands
+an apply without its audit row — recoverable from history/runs records) is
+FS-inherent and stays disclosed under OQ-006; it is unobservable to any
+API-level assertion, while "a recorded-but-not-landed commit can never occur"
+holds because the audit phase flushes strictly last. SQLite keeps true
+all-or-nothing via its single BEGIN IMMEDIATE (``sqlite.py``, untouched).
 """
 from __future__ import annotations
 
@@ -122,6 +134,91 @@ class LocalFSBackend(StoreBackend):
 
     def scope_write_lock(self, scope: str):
         return self._scope_lock(scope)
+
+    # --- D-02 staged-commit transaction (T029) ---------------------------
+    @contextmanager
+    def transaction(self):
+        """Staged-commit override of the interface no-op default (T029 / D-02).
+
+        Buffer proposal-record mutations during the apply block; flush them
+        sequentially UNDER THE ALREADY-HELD LOCKS at clean exit, per-file writes
+        remaining temp+``os.replace`` (Constitution III standard); any in-block
+        failure ⇒ nothing flushed — a failed apply leaves every stored record
+        byte-identical including the audit store's append (contracts/
+        proposal-lifecycle-contracts.md §4 Atomic-batch row; SC-006 acceptance
+        surface = API-level byte-identity assertions + fault injection).
+
+        The buffered channels are exactly the D-02 batch surface:
+        proposal-status mutations (:meth:`set_proposal_status` — sibling
+        invalidations + the ``applied`` transition) and the hoisted apply-audit
+        append (``op="apply"`` records handed to :meth:`append_audit`; §4
+        Audit-coupling row: "LocalFS stages the audit append in the
+        staged-commit buffer alongside the proposal-status mutations"). Flush
+        order at clean exit is the PINNED **status-batch-then-audit**: the
+        audit phase runs strictly last, so a crash mid-flush can only produce
+        the disclosed OQ-006 shape — an apply landed without its audit row,
+        recoverable from history/runs records — and "a recorded-but-not-landed
+        commit can never occur". That residual prefix window is FS-inherent
+        (plain FS cannot multi-file atomically), documented not hidden; sqlite
+        keeps true all-or-nothing via a single BEGIN IMMEDIATE instead.
+
+        Non-batch writes inside the block keep their per-call semantics: skill
+        files / history rows commit immediately as before, and non-apply audit
+        records (e.g. version-prune rows from ``_prune_versions`` under
+        ``put_skill``) append immediately — they record events that are already
+        on disk, so dropping them on a later in-block failure would break the
+        permanently-retained audit trail (Constitution II) while buying nothing
+        local cannot un-commit. This is the research R2 rationale exactly:
+        "staging confines new machinery to proposal-status writes, leaving
+        skill/history/audit file semantics untouched".
+
+        No locks are acquired during flush — :meth:`set_proposal_status` takes
+        none and :meth:`append_audit` deliberately does not take the scope lock
+        (see :meth:`gc_expired_audit`), so flushing happens under exactly the
+        caller's already-held ``scope_write_lock`` + ``skill_write_lock``, with
+        zero new lock ordering introduced (Constitution III concurrency).
+
+        Nested ``transaction()`` calls each own a buffer (a per-thread stack on
+        ``self._tls``, mirroring the ``held_locks`` re-entrancy bookkeeping):
+        an inner block's failure discards only what the inner block staged, and
+        a clean inner exit flushes only its own mutations. The single call site
+        in production code is :meth:`SkillsService.apply`.
+        """
+        buf: dict = {"statuses": [], "audits": []}
+        stack = getattr(self._tls, "txn_stack", None)
+        if stack is None:
+            stack = self._tls.txn_stack = []
+        stack.append(buf)
+        try:
+            yield None
+        except BaseException:
+            # Any in-block failure ⇒ this block's buffer is dropped entirely —
+            # nothing flushed, zero writes from the staged channels.
+            self._detach_txn_buffer(stack, buf)
+            raise
+        # Clean exit: detach FIRST (a flush-phase failure must never leak a live
+        # buffer into later transactions on this thread), then flush sequentially
+        # under the already-held locks in the pinned order status-batch-then-audit.
+        self._detach_txn_buffer(stack, buf)
+        for proposal_id, status, extra in buf["statuses"]:
+            self._set_proposal_status_now(proposal_id, status, extra)
+        if buf["audits"]:
+            self._append_audit_now(buf["audits"])
+
+    @staticmethod
+    def _detach_txn_buffer(stack: list, buf: dict) -> None:
+        """Remove ``buf`` from the staging stack by identity (plain dicts compare
+        by value, so ``list.remove`` could drop the wrong buffer)."""
+        for i, b in enumerate(stack):
+            if b is buf:
+                del stack[i]
+                return
+
+    def _staged_txn_buffer(self) -> dict | None:
+        """Innermost active staged-commit buffer for this thread (T029), or
+        ``None`` when no :meth:`transaction` block is open."""
+        stack = getattr(self._tls, "txn_stack", None)
+        return stack[-1] if stack else None
 
     # --- read -----------------------------------------------------------
     def list_skill_ids(self, scope: str) -> list[str]:
@@ -358,6 +455,20 @@ class LocalFSBackend(StoreBackend):
 
     def set_proposal_status(self, proposal_id: str, status: str,
                             **extra) -> None:
+        buf = self._staged_txn_buffer()
+        if buf is not None:
+            # Staged-commit (T029 / D-02): buffer the mutation for this block's
+            # clean-exit flush instead of writing it now — proposal-status
+            # mutations are the atomic-batch surface, and an in-block failure
+            # must leave them unflushed ("zero writes on any in-block failure",
+            # contracts §4 Atomic-batch row). The extra dict is copied so a
+            # caller mutating it during the block cannot rewrite staged state.
+            buf["statuses"].append((proposal_id, status, dict(extra)))
+            return
+        self._set_proposal_status_now(proposal_id, status, extra)
+
+    def _set_proposal_status_now(self, proposal_id: str, status: str,
+                                 extra: dict) -> None:
         for root in (self.home, self.project):
             if root is None:
                 continue
@@ -378,6 +489,33 @@ class LocalFSBackend(StoreBackend):
         raise KeyError(f"proposal {proposal_id!r} not found")
 
     def append_audit(self, records: list[dict]) -> None:
+        buf = self._staged_txn_buffer()
+        if buf is None:
+            self._append_audit_now(records)
+            return
+        # Staged-commit (T029 / D-02; contracts §4 Audit-coupling row): the
+        # hoisted apply-audit append ("op": "apply" records — the funnel shape
+        # service._write_audit emits, pinned verbatim by T028) is part of the
+        # atomic batch: buffer it and flush it strictly AFTER every staged
+        # status mutation at clean exit (pinned order status-batch-then-audit).
+        # Any other record keeps per-call semantics — it describes an event that
+        # has already landed on disk (e.g. a version-prune row from
+        # _prune_versions under put_skill) and must survive any later in-block
+        # failure to stay recorded (Constitution II permanently-retained trail).
+        staged, immediate = [], []
+        for r in records:
+            if r.get("op") == "apply":
+                # JSON round-trip deep copy: the staged row is immune to caller-
+                # side mutation during the remainder of the block.
+                staged.append(json.loads(json.dumps(r, ensure_ascii=False)))
+            else:
+                immediate.append(r)
+        if staged:
+            buf["audits"].extend(staged)
+        if immediate:
+            self._append_audit_now(immediate)
+
+    def _append_audit_now(self, records: list[dict]) -> None:
         for scope in ("global", "project"):
             if scope == "project" and not self.config.project_enabled:
                 continue
