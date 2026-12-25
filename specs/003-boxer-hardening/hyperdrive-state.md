@@ -2,7 +2,13 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ RESUMED（用户指示「继续剩余任务」）**——已完成 T001–T026；r028＝T027 dispatch 中。**Skill reload v6 同步**：per-task subagent 已固化入 skill 步骤 5；后续 boxer-accept dispatch 强制 `GATE: PASS/FAIL (<n> blocking)` 末行格式（规则 6）；每个 per-task prompt 显式注入规则 8 证据纪律＋规则 10 验收纪律。
+- current_stage: **⏸ PAUSED（用户指示：T031 完成后暂停）**——已完成 T001–T031；下一待派＝T032（C-1 racing-propose cap guard tests，race harness）
+
+## 暂停点状态（等待用户指示）
+- **checkbox**：31/62 [x]。近期 per-task commits：4a092b5(T027)→7a441b1(T028)→01ca4a3(T029, US3 checkpoint gate 全绿)→909539f(T030 pin)→0deab68(T031)。
+- **gate 中间态**：in-container 全量＝385P/**8F**(T031 designed-reds ×両 backend，归因 T034 未实作——HEAD 无 cap logic)/4S；基线轨迹 …→385(T029 US3 checkpoint 全绿)→+8F。
+- **open follow-ups**：①image COPY-set gap（T022）留 batch；②T029 comment-drift ×2（base.py L206–211／service.py L979–985）route docs-sweep slot；③**新（T031 routed）**：expired-marked-unpruned quota-release levers asymmetry——discard 拒 non-pending＋GC 仅 positive keep_days ⇒ default retention 0 下占额度 expired records 无 release lever；Edge L150 framing may cover by design→US4 batch/T033–T035 adjudication。
+- **未变**：boxer-accept 终验强制停点＋`GATE:` 末行格式要求（规则 6）；三振线无触发；strike 台账不变。
 - rounds: {specify: 3, boxer-check-specify: 3, clarify: 0, plan: 2, boxer-check-plan: 2, tasks: 2, boxer-check-tasks: 2, implement: 43, boxer-accept: 0}
 
 ## 暂停点状态（等待用户指示）
