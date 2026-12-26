@@ -42,7 +42,8 @@ apply_skill_change(proposal_id)
 
 A proposal carries a TTL (default 24h). If the skill changes after a proposal is created, the
 stale proposal fails to apply with `PROPOSAL_STALE`. Applying one pending proposal for a skill
-invalidates the others for that skill.
+invalidates the others for that skill. Over shared-token HTTP this consent step is enforced by the
+client only — see **Governance limitations of shared-token HTTP (FR-020)** under Entry modes below.
 
 ## Skill dependencies (delete guard)
 
@@ -143,6 +144,7 @@ restorable.
 | `MCP_SKILLS_STALE_DAYS` | `90` | `stale` signal threshold |
 | `MCP_SKILLS_ARCHIVE_KEEP_DAYS` | `180` | archive GC retention (`0` = unlimited) |
 | `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP listen port |
+| `MCP_SKILLS_HTTP_HOST` | unset | HTTP bind address — **unset = loopback-only** (`127.0.0.1` + `::1`, dual-stack where available; non-loopback clients unreachable). A valid single IPv4/IPv6 address binds there exclusively (explicit operator decision ⇒ the governance limitations below apply in full); an invalid value fails startup with a clear error — no silent fallback |
 | `MCP_SKILLS_HTTP_TOKEN` | unset | optional Bearer token |
 
 Retention knobs (`MCP_SKILLS_PROPOSAL_KEEP_DAYS`, `MCP_SKILLS_AUDIT_KEEP_DAYS`) are knob-controlled and default to unlimited (`0`): with the shipped defaults, GC prunes nothing regardless of record age. Deviation declaration (ships with this knob documentation; contracts §4 item 2): setting a positive retention value knowingly deviates from Constitution Principle II's permanent-retention guarantee and constitutes an explicit operator decision — the constitution text is not amended, and positive values resume the established age-cutoff GC semantics unchanged. C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
@@ -156,9 +158,12 @@ Accepted-loss-window declaration (FR-008 / SC-005 State B — local backend only
 export MCP_SKILLS_PROJECT=/path/to/your-project
 python -m mcp_skills stdio
 
-# HTTP — center deployment; serves /sse + /mcp + /health on 0.0.0.0:9527
+# HTTP — center deployment; serves /sse + /mcp + /health on port 9527.
+# Bind is LOOPBACK-ONLY by default (127.0.0.1 + ::1) since FR-019: re-exposing a
+# previously network-exposed deployment requires an explicit MCP_SKILLS_HTTP_HOST
+# (see the upgrade note below).
 export MCP_SKILLS_STORE=sqlite MCP_SKILLS_DATA=/tmp/s.db MCP_SKILLS_PROJECT_SLUG=proj \
-       MCP_SKILLS_HTTP_TOKEN=secret
+       MCP_SKILLS_HTTP_TOKEN=secret MCP_SKILLS_HTTP_HOST=0.0.0.0
 python -m mcp_skills http
 ```
 
@@ -172,6 +177,41 @@ else               → 404 {"detail":"not found"}
 ```
 
 prefer `/mcp` (Streamable HTTP) for center deployments; `/sse` is the legacy transport.
+
+### Upgrade note (FR-019): default bind is now loopback-only
+
+The HTTP server binds `127.0.0.1` + `::1` (dual-stack where available) unless told otherwise — non-loopback
+clients cannot reach it by default. **Previous network-exposed deployments therefore require an explicit upgrade
+step**: after this change, every deployment that used to be reachable from the network must set
+`MCP_SKILLS_HTTP_HOST` explicitly again. This covers all three exposure vectors:
+
+- bare `python -m mcp_skills http` on a shared host — set e.g. `MCP_SKILLS_HTTP_HOST=0.0.0.0`;
+- container center-mode via port mapping (`podman run -p 9527:9527 …`) — the mapped host port forwards into
+  the container, so the server inside must bind an address reachable from there (e.g. `-e MCP_SKILLS_HTTP_HOST=0.0.0.0`);
+  a loopback-only bind inside the container leaves the mapping serving nothing;
+- `make run` — same port-mapping story; the target's comment in the Makefile spells out how to pass the knob.
+
+`MCP_SKILLS_HTTP_HOST` accepts exactly one valid IPv4 or IPv6 address (either family) and binds there exclusively;
+an invalid value fails startup with a clear error naming the knob — no silent fallback, ever. The container
+HEALTHCHECK is unaffected: it polls `http://127.0.0.1:9527/health` inside the container, which the loopback-only
+default keeps serving (the Dockerfile needs no change). Auth semantics are frozen by this change: bearer-token
+behavior and unauthenticated `GET /health` are untouched.
+
+### Governance limitations of shared-token HTTP (FR-020)
+
+This batch deliberately does NOT implement server-side enforcement for these two limits; the honest disclosure is
+that operators must know them — they apply **in full** whenever an operator explicitly sets `MCP_SKILLS_HTTP_HOST`
+to expose the server beyond loopback:
+
+- **(a) Apply-time user consent is a client-side convention.** The two-phase flow's "explicit user consent → apply"
+  step (see Two-phase write flow above) is enforced by the client's tool-approval configuration only — over
+  shared-token HTTP the server cannot verify that any human actually reviewed the diff before `apply_skill_change`
+  was called. Server-side per-proposal apply tokens are out of scope for this batch (spec adoption decision); audit
+  records are a review trail you can spot-check at any time, not proof of consent.
+- **(b) A shared bearer token provides no per-client attribution.** All HTTP clients share one credential: a request
+  cannot be attributed to an individual client or human, so the recorded `session` / `reason` fields in audit entries
+  (`audit.jsonl`) are caller-self-reported — claims made by the calling agent, not server-verified identity. Read
+  them as evidence-with-caveats during review.
 
 ## Development
 
@@ -193,12 +233,16 @@ make test
 
 ```bash
 podman run -d --name skills -p 9527:9527 -v skills-data:/data \
-     -e MCP_SKILLS_HTTP_TOKEN=*** mcp-skills
+     -e MCP_SKILLS_HTTP_TOKEN=*** -e MCP_SKILLS_HTTP_HOST=0.0.0.0 mcp-skills
 ```
 
 The image is non-root, exposes `VOLUME ["/data"]`, and serves HTTP (SSE + Streamable HTTP) by
 default. End-to-end tests start a real `uvicorn` over real ports and drive both `/mcp` and
-`/sse` with the real MCP SDK client — the transport is never mocked.
+`/sse` with the real MCP SDK client — the transport is never mocked. Note the explicit
+`MCP_SKILLS_HTTP_HOST=0.0.0.0`: without it the in-container server binds loopback-only (FR-019
+default) and the mapped port serves nothing outside the container — see the upgrade note above.
+The image HEALTHCHECK stays green either way: it polls `127.0.0.1` inside the container, an address
+the loopback-only default keeps serving.
 
 ## Project layout
 

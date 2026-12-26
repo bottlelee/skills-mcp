@@ -21,7 +21,12 @@ test:
 build:
 	podman build --format docker --build-arg BASE_IMAGE=$(BASE_IMAGE) -t $(IMAGE) .
 
-# Run the HTTP center server in the background (binds 0.0.0.0:$(PORT)).
+# Run the HTTP center server in the background, port-mapped $(PORT):$(PORT).
+# FR-019 (003 hardening): the server binds LOOPBACK-ONLY by default (127.0.0.1 + ::1), so this
+# target's port mapping alone no longer reaches host clients — re-exposing a center deployment
+# requires an explicit MCP_SKILLS_HTTP_HOST override inside the container, which this target does
+# not forward; run `podman run` directly with e.g. -e MCP_SKILLS_HTTP_HOST=0.0.0.0 (see README's
+# FR-019 upgrade note). The in-container HEALTHCHECK polls 127.0.0.1 — unaffected by the default.
 run:
 	podman run --rm -d --name skills \
 	    -p $(PORT):$(PORT) \
