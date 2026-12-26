@@ -345,6 +345,14 @@ def _store_snapshot(service, kind: str) -> dict:
             if root is None or not Path(root).is_dir():
                 continue
             for p in sorted(Path(root).rglob("*")):
+                # OQ-012 (r051 adjudication): skip advisory lock scaffolding — 0-byte flocks
+                # materialized by file_lock's open(path, "a+") (store/lock.py:20; acquired at
+                # store/local.py L159 per-skill / L166 scope-level) inside apply()'s pre-write
+                # lock chain. Not store state: excluding them keeps the sweep aligned with its
+                # five disciplines' intent (no partial skill creation, no dropped stale entries,
+                # no archive removal, no status churn, no history row).
+                if p.name == ".lock":
+                    continue
                 if p.is_file():
                     files[f"{name}/{p.relative_to(root)}"] = p.read_bytes()
         return {"files": files}
