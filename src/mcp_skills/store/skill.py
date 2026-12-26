@@ -26,6 +26,14 @@ REQUIRED_SECTIONS = ("適用場景", "步驟")
 # secret heuristics (design §7). Warning only; user confirms before apply.
 # Patterns widened by boxer #4 to cover the common cloud/SSO token formats that
 # the original set (OpenAI / AWS id / api_key / password / PEM) missed.
+# FR-016 adds three behaviour-defined families ON TOP of the shipped ones
+# (additive, not replacing — plan D-11 "patterns additive in SECRET_RE region";
+# family definitions per contracts/dependency-validation.md §8 first bullet,
+# where the regex text below is implement discretion within those definitions;
+# warning semantics unchanged: non-blocking, user confirms at apply):
+#   A: JWT-shaped strings (`eyJ…` two-segment form)
+#   B: AWS secret access keys via credential-context pairing with the 40-char value shape
+#   C: generic token/secret/credential assignments of sufficient length
 SECRET_RE = re.compile(
     r"""
     (?:
@@ -40,6 +48,22 @@ SECRET_RE = re.compile(
     | api[_-]?key\s*[=:]\s*['\"]?[A-Za-z0-9_\-]{12,}
     | password\s*[=:]\s*['\"]?\S{6,}
     | -----BEGIN\s+(?:RSA|EC|OPENSSH|DSA|PGP)?\s+PRIVATE\s+KEY-----
+    # FR-016 A — `eyJ…` two-segment form: base64url header run + dot + payload
+    # run. Segment floors are threshold discretion; keyword-only prose and short
+    # fragments stay invisible (T046 corpus controls).
+    | eyJ[A-Za-z0-9_\-]{12,}\.[A-Za-z0-9_\-]{8,}
+    # FR-016 B — credential-context PAIRING with the 40-char value shape: BOTH
+    # sides required (context term alone or bare value alone stay silent). The
+    # context term is the secret-access-key vocabulary with optional aws prefix
+    # and _/-/space separators; assignment operator optional (direct adjacency
+    # in prose pairs too), separator window ≤3 chars of whitespace/operators.
+    | (?:aws)?[_ \-]*secret[_ \-]*(?:[_ \-]*access)?[_ \-]*key[\s=:]{0,3}['\"]?[A-Za-z0-9/+=]{40}
+    # FR-016 C — generic token/secret/credential assignments of sufficient
+    # length: optional qualified prefix (api_token / auth-secret style), [=:]
+    # operator required (assignment family — bare vocabulary stays silent),
+    # value ≥16 alnum/_/- chars ("sufficient length" discretion; near-miss
+    # values an order of magnitude below stay invisible per T046 corpus).
+    | (?:[A-Za-z0-9]+[_\-])?(?:token|secret|credentials?)\s*[=:]\s*['\"]?[A-Za-z0-9_\-]{16,}
     )
     """,
     re.VERBOSE | re.IGNORECASE,
