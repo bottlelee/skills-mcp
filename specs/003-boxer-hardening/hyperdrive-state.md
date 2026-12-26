@@ -2,7 +2,14 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ SERIAL×1 retry（用户指示 retry 2026-12-26）**——已完成 T001–T031；W1 三棒全部 cancelled（未 commit、record 未写）→ partial artifacts 存档 `/tmp/opencode/wip-w1-cancelled/`；r036＝T032 retry（round=2，serial template）派发中；T038/T046 retry 随后排程
+- current_stage: **▶ US7 CHECKPOINT ✅（b397cfa）→ r062＝T054 dispatch 中**——进度 **53/62**。US7 全链交付：T050 a721b47 → T051 e501747 → T052 b4a8277 → T053 b397cfa（verifier 独立复跑落地，v11 流程首跑）。**gate 基线＝591P/0F/7S @ b397cfa**（feature 第二个零 F 状态；7S＝docs/-in-image 组成缺口 ×7）。后续：US8（T054–T056）→ polish（T057–T062）→ boxer-accept。
+- **Follow-up batch carry-overs 新增**：⑦`docs/project-intro.html:610` 残留「端点 `0.0.0.0:9527`」旧声称（T053 routed，超边界未动）；⑧`make run` HOST-forwarding 有意不做（空值陷阱，record+注释已给 workaround——采纳现状即可）。
+- **Skill v10**：用户中途 reword 规则 9（「通俗易懂大白话」，e00bd8d）——纯文风修订，编排行为零变化；本报告口径已按新版执行。
+- **Skill v11＝規則 12 完成判定契約（2026-12-27 reload）**：(a) 證據契約——報告附命令原文＋關鍵輸出行＋行號錨點，RED-first 必附改動前失敗證據；(b) orchestrator 逐任務機械核驗（grep/md5），不合格重派 round+1；(c) **批次級獨立復跑**——implement 每批 commit 前 dispatch verifier subagent 實跑全部相關測試，綠了才寫 status=ok＋落 commit，紅了不 commit 帶 findings 重派；「自報完成但復驗失敗」按批次向 triage 登録指紋、第三次三振。
+- **Per-task flow v11（T053 起生效）**：task agent 實作＋record 但**不 commit**（留工作樹）→ orchestrator 機械核驗 → verifier subagent 容器實跑 scoped＋全量對賬，綠⇒verifier 落 commit（stage only task paths、post-commit rebuild 核驗）⇒r 行 close ok；紅⇒不 commit、findings 重派 round+1。**追溯口徑**：T050–T052 驗證基礎＝task-agent 容器證據＋orchestrator commit 核驗（v11 前 dispatched）；首次 v11 全流程獨立復跑隨 T053 verifier 落地（全量對賬即覆蓋三棒的 HEAD lineage）。
+- **T053 running agent 已發規則 12 增補指令**（禁 commit、證據契約追加）；若其增補前已 commit，回報 hash 並轉人工裁決。
+- **Skill v9 reload（2026-12-27）**：规则 11 工作目录纪律生效——scratch 一律 `<workdir>/.tmp`（已 gitignore），T052 起 prompt 内置；T051 以增补指令追认合规。
+- **Metrics 回填异常**：r057+r058 批量查询双双 `session_not_found`（subagent 会话不在本地 opencode.db）→ 按规则 5 记 null＋notes，不阻塞；后续批次回填若同样失败沿用此处置，收尾前统一核销。
 
 ## Parallel Policy 变更记录
 - **v2（并行度 3）已被用户回调**：W1（T032∥T038∥T046）按 v2 规则完成并 close-gate 后，**恢复串行 queue depth 1**——后续 task 逐一派发直至 T062。
