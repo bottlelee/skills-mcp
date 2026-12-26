@@ -27,7 +27,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .base import SkillRow, StoreBackend
-from .skill import split_markdown, build_canonical, extract_depends_on
+from .skill import (split_markdown, build_canonical, extract_depends_on,
+                    compute_sha256)
 from .lock import atomic_write_text, file_lock, atomic_append_text
 
 # FR-009 grace window G — contracts/proposal-lifecycle-contracts.md §2 notation:
@@ -570,6 +571,13 @@ class LocalFSBackend(StoreBackend):
         atomic_write_text(adir / "skill.md", skill.content)
         vdir = self._skill_dir(scope, skill_id) / "versions"
         meta = {
+            # FR-015/T043 additive digest key (data-model.md §5 digest-addition
+            # row): sha256 over the archived skill.md bytes just written above.
+            # "Written at archive time from this feature onward" — archives made
+            # before this feature legitimately lack it; they take A6's
+            # proceed-with-warning path on restore (verification semantics are
+            # T044 step 4, never a refusal for absence alone).
+            "content_sha256": compute_sha256(skill.content),
             "history": self.get_history(scope, skill_id),
             "runs": self._read_runs_file(scope, skill_id),
             "versions": {p.name[1:]: p.read_text(encoding="utf-8")

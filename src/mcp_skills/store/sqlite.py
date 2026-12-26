@@ -90,6 +90,39 @@ CREATE TABLE IF NOT EXISTS archived (
 """
 
 
+def _ensure_archived_digest_column(conn: sqlite3.Connection) -> None:
+    """FR-015/T043 additive archive-digest column — guarded connect-time migration.
+
+    data-model.md §5 digest-addition row: ``archived.content_sha256`` is an
+    **additive nullable column** applied via "PRAGMA table_info check → ALTER
+    TABLE ADD COLUMN", because "CREATE TABLE IF NOT EXISTS will not retrofit
+    existing dbs". The ``_SCHEMA`` above stays byte-faithful to the pre-feature
+    shape; this migration runs on EVERY connect so fresh and legacy schemas
+    converge through one code path.
+
+    Idempotent + guarded: column present ⇒ no-op (repeated connects never
+    re-run ALTER). Non-destructive per Constitution III: additive only, zero
+    data rewrite — rows created before this feature keep NULL here, which is
+    the native "legacy archives lack it" shape whose A6 proceed-with-warning
+    semantics are T044 step 4's business (never refused for absence alone).
+    """
+    cur = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='archived'")
+    if cur.fetchone() is None:
+        return   # no archived table yet — nothing to migrate at this point
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(archived)")]
+    if "content_sha256" in cols:
+        return   # guarded no-op on every later connect
+    try:
+        conn.execute("ALTER TABLE archived ADD COLUMN content_sha256 TEXT")
+    except sqlite3.OperationalError as exc:
+        # A second process may have raced us here (shared center db) and SQLite
+        # has no ``ADD COLUMN IF NOT EXISTS`` — the duplicate-column error is
+        # then a benign concurrent-success signal; anything else must surface.
+        if "duplicate column" not in str(exc).lower():
+            raise
+
+
 class SQLiteBackend(StoreBackend):
     def __init__(self, config):
         self.config = config
@@ -116,6 +149,10 @@ class SQLiteBackend(StoreBackend):
                         "SELECT name FROM sqlite_master WHERE type='table'")
                     if not cur.fetchone():
                         conn.executescript(_SCHEMA)
+                    # FR-015/T043 guarded connect-time migration — runs for BOTH
+                    # fresh and legacy schemas (CREATE IF NOT EXISTS above will
+                    # not retrofit existing dbs); idempotent per its docstring.
+                    _ensure_archived_digest_column(conn)
                     conn.commit()
                     self._local.conn = conn
                     self._local.db = db
@@ -443,13 +480,18 @@ class SQLiteBackend(StoreBackend):
         versions = {str(v["version"]): v["content"] for v in ver_rows}
         conn.execute(
             "INSERT INTO archived(scope, key, skill_id, created_at, content, "
-            "version, created, updated, history_json, runs_json, versions_json) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "version, created, updated, history_json, runs_json, versions_json,"
+            " content_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (scope, key, skill_id, datetime.now(timezone.utc).isoformat(),
              skill.content, skill.version, skill.created, skill.updated,
              json.dumps(history, ensure_ascii=False),
              json.dumps(runs, ensure_ascii=False),
-             json.dumps(versions, ensure_ascii=False)))
+             json.dumps(versions, ensure_ascii=False),
+             # FR-015/T043 (data-model.md §5 digest-addition row): digest over
+             # the archived content bytes — same sha256(utf-8) formula as
+             # versions.content_sha256; recorded at archive time from this
+             # feature onward (legacy rows keep NULL ⇒ A6 path, T044 step 4).
+             _sha(skill.content)))
         conn.execute("DELETE FROM skills WHERE scope=? AND skill_id=?",
                      (scope, skill_id))
         conn.execute("DELETE FROM versions WHERE scope=? AND skill_id=?",
