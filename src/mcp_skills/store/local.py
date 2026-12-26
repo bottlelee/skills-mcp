@@ -413,6 +413,33 @@ class LocalFSBackend(StoreBackend):
         content = sm.read_text(encoding="utf-8")
         return {"key": key, "scope": scope, "content": content}
 
+    def get_archive_digest(self, scope: str, key: str) -> str | None:
+        """Additive digest side-read for D-05/T044 step 4 (contract in base.py).
+
+        Reads ``content_sha256`` from this archive's ``_meta.json`` — the exact key
+        T043's write-side records at :meth:`archive_skill` time. Tolerant by design:
+        a missing file, torn/corrupt JSON (the T-6 shape this module already skips in
+        proposals/runs) or a non-string/empty stored value all return ``None`` =
+        "no usable recorded digest" ⇒ the A6 proceed-with-warning path, never a
+        refusal source (Constitution V: absence is not verdict — only positive
+        mismatch evidence may refuse). Read-only pure FS access: takes no locks and
+        writes nothing, so it is safe inside the apply serialization boundary. The
+        restore write region below stays untouched this round — its rebuild branch
+        (with the two §5-named coercions) is T045's unification surface."""
+        try:
+            adir = self._archive_dir(scope, key)
+        except ValueError:
+            return None   # T-3 shape: an escaping/invalid key has no record here
+        meta_path = adir / "_meta.json"
+        if not meta_path.is_file():
+            return None   # legacy archive without the T043-era _meta digest key
+        try:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return None   # T-6 shape: a torn record yields no evidence, never a crash
+        value = loaded.get("content_sha256") if isinstance(loaded, dict) else None
+        return value if isinstance(value, str) and value else None
+
     def count_active(self, scope: str) -> int:
         return len(self.list_skill_ids(scope))
 

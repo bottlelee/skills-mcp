@@ -1123,6 +1123,200 @@ class SkillsService:
         result["changed_uris"] = self._apply_changed_uris(proposal_id, result)
         return result
 
+    # --- D-05 restore prepare (T044) --------------------------------------
+    def _prepare_restore(self, scope: str, key: str) -> tuple[dict, list[str]]:
+        """D-05 shared service-layer restore preparation step — the single validation
+        point feeding BOTH backends ("parity falls out structurally when both backends
+        write the shared prepared payload", contracts/dependency-validation.md §5).
+
+        Position in the flow (Constitution III concurrency / T036 precedent): invoked
+        from :meth:`_do_apply`'s ACTION_RESTORE branch, i.e. INSIDE apply()'s
+        serialization boundary (scope flock → skill flock → transaction block) and
+        BEFORE any write of this action — every gate below completes or the call
+        raises, so a refused restore has written nothing anywhere (§7 zero-write
+        discipline; Principle IV consent surface untouched). Read-only by
+        construction: the store primitives used here (:meth:`get_archive`,
+        :meth:`get_skill`, :meth:`get_archive_digest`) acquire no locks on either
+        backend ⇒ ZERO new lock acquisitions and zero new lock ordering; single
+        acquisition of the boundary's existing locks covers the whole step.
+
+        Fault precedence follows §5's canonical "Fault precedence (pinned)"
+        enumeration — first failure wins; the steps below execute 1:1 in enumerated
+        order (binding text consumed by pointer at contracts/dependency-validation.md
+        §5, not re-typed here):
+
+        1. strict archive fetch — absent ⇒ the existing ``PROPOSAL_NOT_FOUND`` path,
+           code unchanged (A8 frozen inventory; same code family
+           :meth:`_propose_restore` already uses for a missing archive).
+        2. target presence/state re-check (§C5 i-a) — restore requires its target to
+           be ABSENT; unexpected presence ⇒ ``RESTORE_REJECTED`` naming the failed
+           check. This is HEAD's apply-time presence refusal RE-HOMED from the
+           ACTION_RESTORE branch (it raised ``PROPOSAL_STALE`` there): same check,
+           new family code per error catalog §1.1 + triage-r4 patch B(iv). Operand
+           equivalence: product-reachable states always have proposal skill_id ==
+           backend-derived archive slug == ``key.split("__")[0]`` (propose matches
+           archives by that very slug), so the derived operand is observably identical
+           to HEAD's here. Propose-time staleness codes remain untouched elsewhere
+           (A8); no legacy test pins this path's old code (grep re-verified at T044).
+        3. FR-012 identity — in-archive frontmatter ``name`` must equal the
+           storage-key slug; mismatch / missing / corrupt identity ⇒
+           ``RESTORE_REJECTED``. The write target derives ONLY from the storage key
+           (data-model §5) — the in-archive name is validated, never trusted as the
+           target: kills local's fm-name trust (the F6 redirect class) at the source
+           and prevents the non-str-name carry-forward that crashes sqlite index
+           regeneration post-commit.
+        4. recorded-digest verification WHEN PRESENT — recorded ``content_sha256``
+           vs sha256 of the fetched bytes: mismatch ⇒ ``RESTORE_REJECTED``; missing
+           (legacy shape under either schema era) ⇒ A6 proceed-with-warning, NEVER a
+           refusal source. Read-together obligation (frozen #12 reserved alternative):
+           content (step 1) and recorded digest are read inside this same boundary
+           window via the additive ``get_archive_digest`` side-read, keeping
+           ``get_archive``'s observable ``{key, scope, content}`` contract
+           byte-unchanged. Ambiguous evidence (missing file / torn JSON / non-string
+           value ⇒ ``None``) is treated like absence: Constitution V — only positive
+           mismatch may refuse; the warning carries the contract digest vocabulary.
+        5. strict structural parse of the archived ``depends_on`` through the D-14
+           house probe (:meth:`_strict_deps`) — failure ⇒ ``DEPENDENCY_UNRESOLVED``
+           naming the structural defect (DR-R3F01 verbatim clause unchanged); this
+           kills local's silent-drop catch ("declarations evaporate") and sqlite's
+           raw-copy divergence class at the source, fail-closed per §5.
+        6. in-scope existence resolution of every entry — unresolvable ids ⇒
+           ``DEPENDENCY_UNRESOLVED`` naming EACH (FR-013/SC-014). No exemption
+           applies: restore entries are newly declared by definition (§1-C5 — the
+           target is absent, so no stored base exists). Runs REGARDLESS of digest
+           presence — A6's warning path never exempts this check. Edge note: an entry
+           naming the restored skill's own slug resolves against a provably-absent
+           target (step 2) and therefore surfaces here as unresolvable — enumeration-
+           faithful dependency-family routing; step 7's own-id gate stays as
+           defense-in-depth for any future re-ordering.
+        7. create-side validator-family re-run (§C5 i-b) on the prepared payload's
+           validation face — any hard error of :func:`validate_create` ⇒
+           ``RESTORE_REJECTED`` ('a corrupted/degraded skill cannot pass as mere
+           existence.'); warnings stay non-blocking per shipped semantics. The re-run
+           consumes the archive's RAW parsed fields with ZERO coercion anywhere in
+           this path (§5 operationalization): a degraded value fails HERE instead of
+           being repaired into clean payload — validating after any repair would
+           defeat exactly that clause (e.g. a string ``tags`` would serialize through
+           ``list()`` into per-character entries and slip past the gate).
+
+        Returns ``(prepared, warnings)``:
+
+        * ``prepared`` — the validated, uncoerced field set of the restore write
+          target: ``skill_id`` derived ONLY from the storage key, the archived
+          content bytes (digest-verified when recorded), the recorded digest or
+          ``None``, the parsed frontmatter/body, and the normalized ``depends_on``
+          list (``None`` = field absent). T045 consumes this as the single prepared
+          canonical payload both backends write; byte serialization + version minting
+          stay with the write path until then (no dead second source of truth is
+          introduced this round — see the implement record).
+        * ``warnings`` — A6 proceed-with-warning text (digest vocabulary) for the
+          caller to ride an observable output surface of the operation; empty unless
+          step 4 took the missing-digest branch. A refusal discards it with the raise
+          (no result exists to carry it — carrier behavior for refused ops is unpinned
+          by any artifact, T040 decision-7 precedent).
+        """
+        # Step 1 — strict archive fetch (absent ⇒ existing PROPOSAL_NOT_FOUND path).
+        archive = self.backend.get_archive(scope, key)
+        if archive is None:
+            raise ServiceError(
+                "PROPOSAL_NOT_FOUND",
+                f"no archive {key!r} in scope {scope!r} for restore — the archived "
+                f"entry is gone by apply time")
+        content = archive["content"]
+
+        # Identity/write-target derivation: ONLY from the storage key (data-model §5;
+        # local keys are "<slug>__<stamp>", list_archives slugs derive identically).
+        slug = key.split("__")[0] if isinstance(key, str) else ""
+
+        # Step 2 — target presence/state re-check (§C5 i-a); RE-HOMED HEAD refusal.
+        if self.backend.get_skill(scope, slug) is not None:
+            raise ServiceError(
+                "RESTORE_REJECTED",
+                f"restore integrity check failed (target presence/state): {slug!r} "
+                f"already exists in scope {scope!r}; restore requires its target to "
+                f"be absent — refusing rather than performing a blind overwrite")
+
+        # Step 3 — FR-012 identity: in-archive name == storage-key slug.
+        parsed = split_markdown(content)
+        fm = parsed.frontmatter
+        raw_name = fm.get("name")
+        if not isinstance(raw_name, str) or raw_name != slug:
+            raise ServiceError(
+                "RESTORE_REJECTED",
+                f"restore integrity check failed (archive identity): in-archive "
+                f"frontmatter name {raw_name!r} does not equal the storage-key slug "
+                f"{slug!r} of archive {key!r}; mismatch, missing or corrupt identity "
+                f"data is refused — the write target derives only from the storage key")
+
+        # Step 4 — recorded-digest verification WHEN PRESENT (read-together: this
+        # side-read rides the same boundary window as the step-1 content fetch).
+        warnings: list[str] = []
+        recorded = self.backend.get_archive_digest(scope, key)
+        if isinstance(recorded, str) and recorded:
+            actual = compute_sha256(content)
+            if recorded != actual:
+                raise ServiceError(
+                    "RESTORE_REJECTED",
+                    f"restore integrity check failed (recorded content digest): "
+                    f"archive {key!r} records content_sha256={recorded!r} but the "
+                    f"stored bytes verify as sha256={actual!r}; refusing — a "
+                    f"corrupted archive must not be restored")
+        else:
+            # A6 legacy shape: absence is evidence-free, never a verdict.
+            warnings.append(
+                f"A6 legacy archive {key!r}: no recorded content digest "
+                f"(content_sha256) — byte verification skipped with warning per "
+                f"spec A6; all presence/state/dependency/integrity checks still applied")
+
+        # Step 5 — strict structural parse of the archived depends_on (D-14 probe).
+        declared = "depends_on" in fm
+        try:
+            deps = self._strict_deps(content)
+        except ValueError as exc:
+            raise ServiceError(
+                "DEPENDENCY_UNRESOLVED",
+                f"restore ingestion of {scope}/{slug!r} (archive {key!r}): the "
+                f"archived 'depends_on' field fails strict structural parse — {exc}. "
+                f"Refusing fail-closed rather than dropping or ignoring the "
+                f"declarations; a failed parse yields no resolvable entries."
+            ) from exc
+
+        # Step 6 — in-scope existence resolution of every entry (no exemption:
+        # newly declared by definition, §1-C5; runs regardless of digest presence).
+        missing = self._unresolved_ids(scope, deps)
+        if missing:
+            raise ServiceError(
+                "DEPENDENCY_UNRESOLVED",
+                f"restore of {scope}/{slug!r} re-ingests depends_on id(s) that do "
+                f"not exist in scope {scope!r}: {', '.join(missing)}. Repair by "
+                f"creating the missing skill first, or restore an archive whose "
+                f"declarations all resolve.")
+
+        # Step 7 — create-side validator-family re-run (§C5 i-b) on the raw parsed
+        # payload face: degraded values fail here; nothing in this path coerces.
+        verdict = validate_create(slug=slug, scope=scope, parsed=parsed)
+        if not verdict.ok:
+            raise ServiceError(
+                "RESTORE_REJECTED",
+                f"restore integrity check failed (create-side validator re-run) for "
+                f"{scope}/{slug!r}: " + "; ".join(verdict.errors))
+
+        prepared = {
+            "scope": scope,
+            "key": key,
+            # Write target derived ONLY from the storage key (§5 / data-model §5).
+            "skill_id": slug,
+            # Archived skill.md bytes — digest-verified above when recorded.
+            "content": content,
+            # str | None; None = A6 legacy shape (no usable recorded digest).
+            "recorded_digest": recorded,
+            # ParsedSkill of the archived content (raw frontmatter + body).
+            "parsed": parsed,
+            # Normalized deduped declaration list; None = field absent (§2 shape).
+            "depends_on": deps if declared else None,
+        }
+        return prepared, warnings
+
     def _do_apply(self, proposal, now, session) -> dict:
         """Per-action apply logic; refusals raise BEFORE any mutation of this
         branch (§7 zero-write discipline). The audit write no longer lives here
@@ -1259,15 +1453,30 @@ class SkillsService:
                     "version": None}
 
         if action == ACTION_RESTORE:
-            if self.backend.get_skill(scope, skill_id) is not None:
-                raise ServiceError("PROPOSAL_STALE", f"{skill_id!r} exists")
+            key = proposal.get("_archive_key")
+            # D-05/T044: the single shared prepare step — all seven gates run HERE,
+            # inside this serialization boundary and BEFORE any write of this action
+            # (§7 zero-write discipline). HEAD's apply-time presence refusal
+            # (PROPOSAL_STALE) is re-homed into its step 2 under the RESTORE_REJECTED
+            # family code; propose-time staleness codes elsewhere are untouched (A8).
+            # Capacity stays a pre-write gate AFTER integrity: for an archive that
+            # prepare dooms, the actionable integrity fault outranks the cap note
+            # (no artifact pins this co-occurrence ordering; both raise zero-write).
+            _prepared, restore_warnings = self._prepare_restore(scope, key)
             if self._cap_reached(scope):
                 raise ServiceError("CAP_REACHED", f"{scope} cap reached")
-            key = proposal.get("_archive_key")
             res = self.backend.restore_skill(scope, key)
             # backend already minted the version and rebuilt history/runs
-            return {"ok": True, "scope": scope, "skill_id": res["skill_id"],
-                    "version": res["version"]}
+            result = {"ok": True, "scope": scope, "skill_id": res["skill_id"],
+                      "version": res["version"]}
+            if restore_warnings:
+                # A6 proceed-with-warning carrier (T044 decision): conditional
+                # presence keeps HEAD's exact result shape on every clean restore —
+                # the warning rides an observable output surface of THIS operation
+                # (server._ok JSON-dumps the whole dict, so it also surfaces at the
+                # tool boundary). Never a refusal source (§5 step 4).
+                result["warnings"] = restore_warnings
+            return result
 
         raise ServiceError("INVALID_ACTION", f"unknown action {action!r}")
 

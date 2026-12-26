@@ -310,6 +310,27 @@ class SQLiteBackend(StoreBackend):
             return None
         return {"key": key, "scope": scope, "content": row["content"]}
 
+    def get_archive_digest(self, scope: str, key: str) -> str | None:
+        """Additive digest side-read for D-05/T044 step 4 (contract in base.py).
+
+        Selects ``archived.content_sha256`` — the column T043's guarded connect-time
+        migration guarantees on EVERY connection (:meth:`_conn` runs it before any
+        handle is returned, so no legacy-db window exists here; exposure to a missing
+        table is exactly :meth:`get_archive`'s pre-existing class — prepare calls that
+        first, so this read adds no new failure mode). Row absent ⇒ ``None``; NULL (the
+        native legacy shape) or a non-string/empty value ⇒ ``None`` as well = "no usable
+        recorded digest", which §5 step 4 / A6 route to proceed-with-warning and never
+        to refusal. Read-only SELECT on the per-thread connection — zero new lock
+        acquisitions (WAL readers do not block the apply writer); the restore write
+        path below stays untouched this round (T045's unification surface)."""
+        row = self._conn().execute(
+            "SELECT content_sha256 FROM archived WHERE scope=? AND key=?",
+            (scope, key)).fetchone()
+        if row is None:
+            return None
+        value = row["content_sha256"]
+        return value if isinstance(value, str) and value else None
+
     def count_active(self, scope: str) -> int:
         row = self._conn().execute(
             "SELECT COUNT(*) AS n FROM skills WHERE scope=?", (scope,)).fetchone()
