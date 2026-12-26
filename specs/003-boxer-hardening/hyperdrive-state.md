@@ -88,3 +88,9 @@ specs/003-boxer-hardening/boxer-findings.md（F1–F9，PoC /tmp/opencode/boxer-
 ## 台账
 - runs.jsonl：每次 dispatch 前 append running 骨架，完成后回填 ended_at/status/tokens（append-only）。
 - open-questions.jsonl：任何 OQ 立即记录，prompt_fix_candidate 必填；ON 模式 resolution.by=hyperdrive-auto。
+
+## Pause point（user directive 2026-12-26）
+- T049 complete → **paused**：用户指令「当前 subagent 完成后暂停」，r056 close-out 后 queue frozen——下一任务＝**T050**（Phase 9 US7），未 dispatch、等用户指令。
+- State：进度 **49/62 [x]**；gate **577P/0F/4S ALL-GREEN @ 4d891b1 lineage**（feature 自 US3 checkpoint 后首次回到零 F）；**US6 Checkpoint 达成**（T046–T049 全 [x]、independently testable via spec-US6 Independent Test＋quickstart §2 F7 row）。
+- Follow-up batch carry-overs（boxer-accept 前 adjudication 队列）：①replay asymmetry（r052 裁決 NOT-closed-here）；②local get_skill row.version fm-derived vs sqlite column derivation split；③option C lock-primitive scaffold investigation（OQ-012 候選）；④T029 comment-drift ×2（store/base.py L206–211＋service.py apply() comment）；⑤expired-marked-unpruned quota-release levers asymmetry adjudication；⑥image COPY-set docs/ gap（T022 routed）。
+- Mandatory stop points ahead：T058 probe round＝absolute solo（mutations never committed）→ T061 floor check → T062 final `make test` gate → **boxer-accept 最终裁決（GATE: PASS/FAIL）→ 用户 acceptance verdict＋merge decision**。
