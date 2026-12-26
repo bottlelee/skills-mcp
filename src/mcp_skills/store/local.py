@@ -27,8 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .base import SkillRow, StoreBackend
-from .skill import (split_markdown, build_canonical, extract_depends_on,
-                    compute_sha256)
+from .skill import split_markdown, compute_sha256
 from .lock import atomic_write_text, file_lock, atomic_append_text
 
 # FR-009 grace window G — contracts/proposal-lifecycle-contracts.md §2 notation:
@@ -638,23 +637,44 @@ class LocalFSBackend(StoreBackend):
         # T-6: a torn line must not crash the archive (delete/restore flow).
         return self._read_jsonl(path)
 
-    def restore_skill(self, scope: str, key: str) -> dict:
-        """Restore an archived skill as a brand-new version."""
+    def restore_skill(self, scope: str, key: str, prepared: dict) -> dict:
+        """Restore an archived skill as a brand-new version — T045/D-05 unified write.
+
+        Writes the SINGLE service-prepared canonical payload (``prepared``, built by
+        ``_prepare_restore`` in service.py): the archive bytes whose recorded digest was
+        verified against the archive read INSIDE the prepare boundary BEFORE any of these
+        writes (research R10 — zero post-verification transformation, so unifying the
+        written payload cannot weaken FR-015; data-model §5 「Written content = the single
+        service-prepared canonical payload from D-05」). The former rebuild branch is
+        REMOVED: no canonical re-serialization and none of its frontmatter coercions run
+        here anymore (the two §5-named repairs ``description=str(...)`` / ``tags=list(...)``
+        are gone with it — a degraded value fails prepare step 7 instead of being
+        repaired), and the write target derives ONLY from the storage key via
+        ``prepared["skill_id"]`` (FR-012; data-model §5 identity rule, local derivation
+        ``key.split("__")[0]``). The archive is never re-fetched or re-parsed for what gets
+        written — that face belongs to prepare alone (§7 "Local: parse/validate face
+        precedes writes"); the ``_meta.json`` read below stays a LEDGER source only.
+
+        Ledger duties kept from HEAD: archived history/runs replay (tolerant of torn
+        records), archive dir consumed on success. NEW per FR-014/T042: an
+        ``append_history`` row for the freshly MINTED version — the gap this backend had
+        while sqlite.py always wrote one — mirroring sqlite's minted-version versions-row
+        block (same action/reason literals, digest over exactly the written bytes) so both
+        backends' history/index agree with the versions actually present.
+        """
         adir = self._archive_dir(scope, key)
-        sm = adir / "skill.md"
         meta_path = adir / "_meta.json"
-        if not sm.is_file():
-            raise KeyError(f"archive {key!r} not found")
-        parsed = split_markdown(sm.read_text(encoding="utf-8"))
-        fm = parsed.frontmatter
-        raw_name = fm.get("name")
-        skill_id = raw_name if isinstance(raw_name, str) and raw_name \
-            else key.split("__")[0]
+        # Write target + content come ONLY from the prepared payload (FR-012 identity;
+        # digest-verified bytes — never re-read here).
+        skill_id = prepared["skill_id"]
+        content = prepared["content"]
+
         try:
-            archived_version = int(fm.get("version", 0) or 0)
+            archived_version = int(
+                prepared["parsed"].frontmatter.get("version", 0) or 0)
         except (TypeError, ValueError):
             archived_version = 0
-        created = fm.get("created") or iso_now()
+
         meta = {}
         if meta_path.is_file():
             try:
@@ -674,30 +694,31 @@ class LocalFSBackend(StoreBackend):
         existing = cur.version if cur else 0
         new_version = max(existing, archived_version) + 1
         updated = iso_now()
-        raw_tags = fm.get("tags")
-        depends_on = None
-        if "depends_on" in fm:
-            try:
-                depends_on = extract_depends_on(parsed)
-            except ValueError:
-                depends_on = None
-        canonical = build_canonical(
-            scope=scope, version=new_version, created=created, updated=updated,
-            name=skill_id, description=str(fm.get("description") or ""),
-            tags=list(raw_tags) if isinstance(raw_tags, list) else [],
-            body=parsed.body,
-            depends_on=depends_on)
 
         sdir = self._skill_dir(scope, skill_id)
         sdir.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(sdir / "skill.md", canonical)
-        atomic_write_text(sdir / "versions" / f"v{new_version}.md", canonical)
+        # The SINGLE prepared payload — byte-faithful to the archive-read bytes whose
+        # recorded digest prepare verified before any write (R10 invariant); temp+rename
+        # via atomic_write_text per Constitution III.
+        atomic_write_text(sdir / "skill.md", content)
+        atomic_write_text(sdir / "versions" / f"v{new_version}.md", content)
         for h in history:
             self.append_history(scope, skill_id, h)
+        # FR-014/T045 — the missing append: a ledger row for the MINTED version itself.
+        # Row shape mirrors sqlite.py's minted INSERT INTO versions block (carrier-
+        # conservative: T042 pins version identity + conditional digest self-consistency,
+        # not wording); content_sha256 covers exactly the bytes written above ⇒ the
+        # history row can never drift from its evidence.
+        self.append_history(scope, skill_id, {
+            "version": new_version, "ts": updated, "action": "restore",
+            "reason": "restore from archive", "source": "agent", "session": "",
+            "prev_sha256": "", "content_sha256": compute_sha256(content),
+            "content": content,
+        })
         for r in runs:
             self.append_run(scope, skill_id, r)
         shutil.rmtree(adir)
-        return {"skill_id": skill_id, "version": new_version, "content": canonical}
+        return {"skill_id": skill_id, "version": new_version, "content": content}
 
     # --- gc -------------------------------------------------------------
     def gc_expired_proposals(self, keep_days: int, now_iso: str) -> int:

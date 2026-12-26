@@ -1205,10 +1205,11 @@ class SkillsService:
           target: ``skill_id`` derived ONLY from the storage key, the archived
           content bytes (digest-verified when recorded), the recorded digest or
           ``None``, the parsed frontmatter/body, and the normalized ``depends_on``
-          list (``None`` = field absent). T045 consumes this as the single prepared
-          canonical payload both backends write; byte serialization + version minting
-          stay with the write path until then (no dead second source of truth is
-          introduced this round — see the implement record).
+          list (``None`` = field absent). T045 landed: both backends write this
+          payload AS-IS via ``backend.restore_skill(scope, key, prepared)`` — no
+          re-serialization and zero post-verification transformation of ``content``
+          anywhere downstream of step 4 (research R10 invariant); version minting +
+          ledger replay/appends stay with the write path.
         * ``warnings`` — A6 proceed-with-warning text (digest vocabulary) for the
           caller to ride an observable output surface of the operation; empty unless
           step 4 took the missing-digest branch. A refusal discards it with the raise
@@ -1462,11 +1463,20 @@ class SkillsService:
             # Capacity stays a pre-write gate AFTER integrity: for an archive that
             # prepare dooms, the actionable integrity fault outranks the cap note
             # (no artifact pins this co-occurrence ordering; both raise zero-write).
-            _prepared, restore_warnings = self._prepare_restore(scope, key)
+            prepared, restore_warnings = self._prepare_restore(scope, key)
             if self._cap_reached(scope):
                 raise ServiceError("CAP_REACHED", f"{scope} cap reached")
-            res = self.backend.restore_skill(scope, key)
-            # backend already minted the version and rebuilt history/runs
+            # T045/D-05: BOTH backends now write this single prepared payload — the very
+            # bytes whose recorded digest step 4 verified against the archive read above,
+            # with zero post-verification transformation between verification and write
+            # (research R10: unification cannot weaken FR-015). The backend signature
+            # carries `prepared` explicitly so no backend can re-fetch/re-parse the
+            # archive for its written content (that would bypass this single prepare step);
+            # local's restore additionally appends the minted-version history row there
+            # (FR-014 parity gap closed at the write path, T042 arbiter).
+            res = self.backend.restore_skill(scope, key, prepared)
+            # backend wrote the payload, minted the new version and replayed/appended
+            # its history+runs ledgers
             result = {"ok": True, "scope": scope, "skill_id": res["skill_id"],
                       "version": res["version"]}
             if restore_warnings:

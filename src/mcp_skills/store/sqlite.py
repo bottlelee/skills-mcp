@@ -528,7 +528,22 @@ class SQLiteBackend(StoreBackend):
             "WHERE scope=? AND skill_id=? ORDER BY rowid ASC",
             (scope, skill_id)).fetchall()]
 
-    def restore_skill(self, scope: str, key: str) -> dict:
+    def restore_skill(self, scope: str, key: str, prepared: dict) -> dict:
+        """Restore an archived skill as a brand-new version — T045/D-05 unified write.
+
+        STOPS raw-copying the archive row's bytes: everything written for the restored
+        version now comes from the SINGLE service-prepared canonical payload (``prepared``,
+        built by ``_prepare_restore`` in service.py) whose recorded digest was verified
+        against the archive read inside the prepare boundary BEFORE any write here — zero
+        post-verification transformation, so unification cannot weaken FR-015 (research
+        R10; data-model §5 「Written content = the single service-prepared canonical
+        payload from D-05」). The archived row is still read for its LEDGER blobs
+        (history/runs/versions replay) and version arithmetic, exactly as at HEAD; the
+        minted-version versions-row INSERT behavior below is unchanged — only its content
+        source moves to the prepared bytes. Write identity stays ``archived.skill_id``
+        per data-model §5 FR-012 (sqlite's named derivation). Whole-run atomicity rides
+        apply()'s single transaction (§7 sqlite clause) — untouched here.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT * FROM archived WHERE scope=? AND key=?", (scope, key)).fetchone()
@@ -546,7 +561,11 @@ class SQLiteBackend(StoreBackend):
         new_version = max(existing, row["version"] or 0) + 1
         updated = datetime.now(timezone.utc).isoformat()
 
-        content = row["content"]
+        # T045/D-05: the written content is the service-prepared payload — the very
+        # bytes prepare digest-verified against this archive read BEFORE any write —
+        # not a fresh raw-copy of row["content"]. Same transaction, same rows; only
+        # the source of the bytes moves (R10: unification cannot weaken FR-015).
+        content = prepared["content"]
         conn.execute(
             "INSERT INTO skills(scope, skill_id, content, version, created, updated) "
             "VALUES(?,?,?,?,?,?)",

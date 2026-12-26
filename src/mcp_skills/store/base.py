@@ -173,10 +173,17 @@ class StoreBackend(abc.ABC):
         ...
 
     @abc.abstractmethod
-    def restore_skill(self, scope: str, key: str) -> dict:
-        """Restore an archived skill as a brand-new version (mint + rewrite
-        frontmatter), rebuild history/runs, and return
-        ``{skill_id, version, content}``."""
+    def restore_skill(self, scope: str, key: str, prepared: dict) -> dict:
+        """Restore an archived skill as a brand-new version and return
+        ``{skill_id, version, content}``.
+
+        T045/D-05 unified write: ``prepared`` is the single service-prepared canonical
+        payload from :meth:`SkillsService._prepare_restore` (service.py — seven gates,
+        all reads/validations complete before this call). Backends MUST write exactly
+        that prepared payload — never re-fetch or re-parse the archive for the written
+        content (a degraded value would have been refused in prepare already) — and both
+        must carry a history/versions row for the freshly minted version (FR-014; local's
+        ``append_history`` mirrors sqlite's minted versions-row block)."""
         ...
 
     @abc.abstractmethod
