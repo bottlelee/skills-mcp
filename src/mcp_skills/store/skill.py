@@ -83,9 +83,19 @@ class ValidationResult:
 
 @dataclass
 class ParsedSkill:
-    """Result of parsing a raw skill.md."""
+    """Result of parsing a raw skill.md.
+
+    ``raw_block`` carries the RAW frontmatter block text when YAML parsing
+    fails (FR-018 / contracts/dependency-validation.md §8 Raw-frontmatter
+    bullet): it never repopulates ``frontmatter``, and ONLY the secret-scan
+    surface reads it — required-frontmatter validation behavior is unchanged
+    (Edge L155: "scanning neither weakens nor replaces" it). It stays ``None``
+    for every other document shape, keeping the non-degraded scan surface
+    byte-identical.
+    """
     frontmatter: dict
     body: str
+    raw_block: str | None = None
 
 
 def compute_sha256(text: str) -> str:
@@ -107,6 +117,7 @@ def split_markdown(text: str) -> ParsedSkill:
         s = s[1:]
     if s.startswith("---"):
         # strip leading fence line
+        raw_block: str | None = None
         nl = s.find("\n")
         if nl != -1:
             rest = s[nl + 1:]
@@ -119,13 +130,20 @@ def split_markdown(text: str) -> ParsedSkill:
                 try:
                     fm = yaml.safe_load(fm_text) or {}
                 except yaml.YAMLError:
+                    # FR-018 / §8 Raw-frontmatter bullet: a block that fails YAML
+                    # parsing MUST still be fed to secret scanning as raw text —
+                    # carry the block bytes on ParsedSkill.raw_block (scan surface
+                    # only; ``fm`` degrades to {} exactly as before, so required-
+                    # frontmatter validation is untouched). Non-mapping degradation
+                    # below is NOT a parse failure and stays out of FR-018 scope.
                     fm = {}
+                    raw_block = fm_text
                 if not isinstance(fm, dict):
                     # A non-mapping frontmatter (e.g. a YAML list) is
                     # corrupt; degrade to "no frontmatter" instead of
                     # crashing every consumer with AttributeError.
                     fm = {}
-                return ParsedSkill(frontmatter=fm, body=body)
+                return ParsedSkill(frontmatter=fm, body=body, raw_block=raw_block)
     # no frontmatter
     return ParsedSkill(frontmatter={}, body=s.strip())
 
@@ -226,6 +244,15 @@ def _scan_text(parsed: ParsedSkill) -> str:
     Scanning only ``parsed.body`` let a secret in ``description``/``tags``/
     ``name`` (frontmatter) bypass the warning gate, so reconstruct the
     frontmatter and scan it together with the body.
+
+    FR-018 / T049: when YAML parsing FAILS, ``split_markdown`` carries the raw
+    block bytes on ``parsed.raw_block`` — a failed block cannot be reconstructed
+    (the frontmatter degrades to ``{}``), so its RAW text is included here as
+    well; the scan surface must not silently lose it. Scan-only evidence:
+    required-frontmatter validation never reads this field, and refusal codes
+    are untouched (Edge L155 — scanning neither weakens nor replaces). With
+    ``raw_block`` None (every non-degraded document) the join below reproduces
+    the prior expression byte-for-byte.
     """
     fm_lines = []
     for k, v in parsed.frontmatter.items():
@@ -233,7 +260,11 @@ def _scan_text(parsed: ParsedSkill) -> str:
             fm_lines.append(f"{k}: [{', '.join(str(x) for x in v)}]")
         else:
             fm_lines.append(f"{k}: {v}")
-    return "\n".join(fm_lines) + "\n\n" + parsed.body
+    parts = ["\n".join(fm_lines)]
+    if parsed.raw_block is not None:
+        parts.append(parsed.raw_block)
+    parts.append(parsed.body)
+    return "\n\n".join(parts)
 
 
 def _validate_depends_on(res: ValidationResult, slug: str, fm: dict) -> None:
