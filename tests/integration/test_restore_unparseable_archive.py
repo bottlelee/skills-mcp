@@ -1,201 +1,211 @@
-"""T041 — US5 SC-014 unparseable-archive variant seeds (frozen #10 / R3-F01).
+"""T041 — US5 SC-014 unparseable-archive variant seed: fail-closed restore
+refusal for STRUCTURALLY BROKEN ``depends_on`` (frozen #10 / DR-R3F01).
 
 Governing text (frozen sources; every quoted fragment below is a byte-exact
 substring of its cited artifact and sits on one physical line each — verified
 by script diff against the artifact bytes before evidence runs, T031/T032/
 T038/T039/T040 precedent):
 
-* tasks.md T041 (the authoritative task definition), body clause: "a legacy-style archive whose `depends_on` field is STRUCTURALLY BROKEN — e.g. non-list value, non-str entry, or invalid-slug entry (exactly the `parse_depends_on_value` raise conditions, skill.py L144–167) — WITH NO recorded digest ⇒ apply fails closed with `DEPENDENCY_UNRESOLVED` NAMING THE STRUCTURAL DEFECT, zero writes, BOTH backends observable-identical."
+* tasks.md T041 (the authoritative task definition), body seed clause: "a legacy-style archive whose `depends_on` field is STRUCTURALLY BROKEN — e.g. non-list value, non-str entry, or invalid-slug entry (exactly the `parse_depends_on_value` raise conditions, skill.py L144–167) — WITH NO recorded digest ⇒ apply fails closed with `DEPENDENCY_UNRESOLVED` NAMING THE STRUCTURAL DEFECT, zero writes, BOTH backends observable-identical."
+* tasks.md T041 body reachability sentence: "reachability context: NOT reachable via legitimate ingest (frozen #11 conclusion — out-of-band corruption only), landed at full binding strength as defense-in-depth."
 * tasks.md T041 验收 line: "refusal names the structural defect (not an id); zero writes incl. archive preserved; both backends identical behavior; DR-R3F01 text quoted unaltered wherever cited in tests/comments."
-* contracts/dependency-validation.md §5 DR-R3F01 verbatim blockquote — this module's highest-priority citation, quoted UNALTERED per the acceptance line above (the fidelity checker verifies byte-identity against the contract file itself, and every other mention in this module points here instead of re-quoting): "If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well."
-* contracts/dependency-validation.md §5 Operationalization: "The prepare step parses strictly before any write; parse failure ⇒ refusal naming the structural defect (non-list / non-str entry / invalid slug per `parse_depends_on_value` raise conditions), zero writes, both backends observable-identical."
-* contracts/dependency-validation.md §5 Operationalization (this module's regression-net target): "This eliminates local's current silent-drop (`local.py` L469–474 catch → declarations evaporate) and closes the raw-copy divergence class"
-  Coordinate note: the contract's ``local.py`` L469–474 is a triage-era coordinate; at HEAD 63d6528 the silent-drop catch lives in ``restore_skill`` at local.py **L643–648** (the ``except ValueError: depends_on = None`` branch under ``if "depends_on" in fm:``) — re-anchored this round per dispatch and recorded; the quoted contract bytes keep their original coordinates.
-* contracts/dependency-validation.md §5 Fault-precedence step 5 (this module's seam): "strict structural parse of the archived `depends_on` (failure ⇒ `DEPENDENCY_UNRESOLVED` naming the structural defect — DR-R3F01 verbatim clause unchanged)"
-* contracts/dependency-validation.md §5 Fault-precedence step 4 (the no-digest seed shape's isolation premise): "recorded-digest verification when present (mismatch ⇒ `RESTORE_REJECTED`; missing ⇒ A6 proceed-with-warning — never a refusal source)"
-* contracts/dependency-validation.md §5 Reachability-context: "structurally broken `depends_on` is **not reachable via legitimate MCP ingest**" + "Residual entry = out-of-band corruption only (excluded attacker model, NFR-005)." + "The clause still lands at full binding strength as defense-in-depth"
+* contracts/dependency-validation.md §5 DR-R3F01 verbatim blockquote — inner sentence, quoted here and at the ``DR_R3F01_QUOTE`` constant below byte-exactly (acceptance: "DR-R3F01 text quoted unaltered wherever cited in tests/comments"): "If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well."
+* contracts/dependency-validation.md §5 Operationalization: "parse failure ⇒ refusal naming the structural defect (non-list / non-str entry / invalid slug per `parse_depends_on_value` raise conditions), zero writes, both backends observable-identical."
+* contracts/dependency-validation.md §1-C5 row: "the field must also parse structurally (§5 verbatim clause)"
+* contracts/dependency-validation.md §1-C5 failure-code cell: "`DEPENDENCY_UNRESOLVED` naming each unresolvable id / the structural defect; zero writes (no active file written, archive kept intact, no version/history row)."
+* contracts/dependency-validation.md §1-C5 A6-interaction cell: "Applies **regardless of digest presence** — A6's proceed-with-warning path for byte verification never exempts this check (FR-013/US5-s5 triple-pinned L94/L188/L258; SC-014 both variants)."
+* contracts/dependency-validation.md §5 Fault-precedence step 4: "recorded-digest verification when present (mismatch ⇒ `RESTORE_REJECTED`; missing ⇒ A6 proceed-with-warning — never a refusal source)"
+* contracts/dependency-validation.md §5 Fault-precedence step 5: "strict structural parse of the archived `depends_on` (failure ⇒ `DEPENDENCY_UNRESOLVED` naming the structural defect — DR-R3F01 verbatim clause unchanged)"
+* contracts/dependency-validation.md §5 silent-drop sentence (artifact line numbers are triage-era coordinates; at HEAD b63dc3e the local catch re-anchors to store/local.py L643–648 and the parser raise branches live in store/skill.py L144–167 — semantics unchanged, verified by reading both files): "This eliminates local's current silent-drop (`local.py` L469–474 catch → declarations evaporate) and closes the raw-copy divergence class (#12 parity falls out structurally when both backends write the shared prepared payload)."
 * contracts/dependency-validation.md §7 zero-write discipline: "Every refusal in §1 performs all reads/validations **before** the first mutation and writes nothing on failure — no partial skill creation, no dropped stale entries, no archive removal, no status churn, no history row."
-* contracts/error-and-config-contracts.md §1.1 ``DEPENDENCY_UNRESOLVED`` row — raised_when cell (restore clause): "(b) restore ingestion — an archived version's `depends_on` declares a same-scope id that does not exist, **or** the field fails to parse structurally"
+* contracts/dependency-validation.md §5 Reachability-context paragraph opener: "structurally broken `depends_on` is **not reachable via legitimate MCP ingest**"
+* contracts/dependency-validation.md §5 Reachability-context closing sentence: "The clause still lands at full binding strength as defense-in-depth: parity + fail-closed posture are required regardless, and the SC-014 unparseable-archive variant seed guarantees identical refusal if a corrupted archive ever surfaces."
+* contracts/error-and-config-contracts.md §1.1 ``DEPENDENCY_UNRESOLVED`` row — raised_when cell: "(b) restore ingestion — an archived version's `depends_on` declares a same-scope id that does not exist, **or** the field fails to parse structurally"
 * contracts/error-and-config-contracts.md §1.1 ``DEPENDENCY_UNRESOLVED`` row — guarantee cell: "message names each unresolvable/unparseable declaration explicitly; zero writes on refusal."
-* contracts/error-and-config-contracts.md §1.1 ``RESTORE_REJECTED`` row — guarantee cell (family separation): "Kept separate from `DEPENDENCY_UNRESOLVED` so clients can discriminate fault families without parsing messages."
+* contracts/error-and-config-contracts.md §1.1 ``RESTORE_REJECTED`` row — separation cell: "Kept separate from `DEPENDENCY_UNRESOLVED` so clients can discriminate fault families without parsing messages."
 * contracts/error-and-config-contracts.md §1.2 placement bullet: "apply-time dependency problems on create/update(/rollback) and all restore dependency refusals (incl. parse-failure fail-closed) → `DEPENDENCY_UNRESOLVED`."
-* quickstart.md §5 walk: "legacy-style archive whose `depends_on` field is structurally broken (e.g. non-list) **with no recorded digest** → still refused fail-closed per the R3-F01 verbatim clause" + "A6 warning path never exempts it; verify identical behavior from local and sqlite backends, archive intact in both cases."
-* boxer-findings F6 section header premise: 「需带外篡改前提」
-* src/mcp_skills/store/skill.py HEAD raise-message anchors (classification evidence — current-source bytes, NOT contract-frozen wording); the three ValueError branches of ``parse_depends_on_value`` at HEAD 63d6528 (function span L144–167 exactly as the task text anchors): "frontmatter 'depends_on' must be a list of skill ids" (non-list branch, L153–155) / "frontmatter 'depends_on' entries must be strings" (non-str-entry branch, L159–161) / invalid-slug branch rendered tail "is not a valid skill id" (f-string at L162–164).
-
-Reachability context — declaration duty (frozen #11 conclusion; recorded here
-AND in the tasks.md implement record so future readers do NOT misjudge these
-seeds as a high-frequency legitimate path): structurally broken ``depends_on``
-in an archive is not reachable via legitimate MCP ingest — structural validation
-gated create/update since 002 delivery and archives only snapshot validated
-bytes; on the residual entry the contract is verbatim: "Residual entry = out-of-band corruption only (excluded attacker model, NFR-005)." The faults are therefore seeded by direct record surgery (boxer-findings F6's 「需带外篡改前提」 framing — the surgery IS the attack surface), yet the clause lands at FULL BINDING STRENGTH: "The clause still lands at full binding strength as defense-in-depth", and the contract pins this module's role verbatim — "the SC-014 unparseable-archive variant seed guarantees identical refusal if a corrupted archive ever surfaces". A red here is evidence the fail-closed guarantee is absent — never evidence that users can hit the shape through normal tool use.
+* spec FR-013 A6-interaction sentence: "it is independent of digest presence — a legacy archive without a recorded content digest still takes A6's proceed-with-warning path for byte verification, but this dependency check runs regardless, so A6 never exempts an unresolvable declared dependency"
+* spec SC-014 falsifiability clause: "removing FR-013's restore-dependency validation must make this test turn red." — tasks.md T058 row (e) extends the probe mapping explicitly to this variant: "remove FR-013 restore dependency validation incl. parse-fail branch ⇒ BOTH SC-014 variant tests red (base T040 + unparseable T041)"
+* quickstart §5 walk fragment 1: "legacy-style archive whose `depends_on` field is structurally broken (e.g. non-list) **with no recorded digest** → still refused fail-closed per the R3-F01 verbatim clause"
+* quickstart §5 walk fragment 2: "verify identical behavior from local and sqlite backends, archive intact in both cases."
+* boxer-findings F6 section header premise token: 「需带外篡改前提」
 
 §5 enumeration consumption discipline (dispatch rule): the canonical locus is
-contracts/dependency-validation.md §5 「Fault precedence (pinned)」 paragraph —
-consumed BY POINTER, never re-typed; only the assertion-bearing step fragments
-above (steps 4 and 5) are quoted where a test depends on them. This module
-seeds SINGLE-FAULT no-digest archives ONLY: no coexistence combinations (those
-are T039's landed precedence module), so first-failure-wins itself is not
-re-asserted here. Single-fault design consequence: with the archive present, the target absent (precondition-gated), identity untouched (surgery-gated) and no recorded digest (§5 step 4 branches A6 proceed-with-warning — "never a refusal source"), the ONLY possible first failing prepare step in a conforming implementation is step 5 — exactly this task's seam.
+contracts/dependency-validation.md §5 — consumed BY POINTER here; only the
+assertion-bearing fragments above (steps 4 and 5, plus the operationalization
+and reachability sentences) are quoted where a test or gate depends on them.
+Every seed in this module is SINGLE-FAULT: no coexistence combinations, so NO
+first-failure-wins / precedence-ordering semantics are asserted here at all —
+those belong to T039's landed precedence module (which owns the digest-mismatch
+AND broken-depends_on combination; this module never re-authors it).
 
-RED-first attribution table (observed at pre-hardening HEAD 63d6528; every
-seeded test asserts behavior that lands with the T043→T044→T045 chain — real
-pytest ids below, per-instance; the local/sqlite failure modes are listed
-SEPARATELY because this task's raison d'être is the regression net over their
-split — local evaporates the declarations, sqlite installs them raw):
+Reachability context declaration (dispatch obligation —防未来读者误判为高频路径):
+per frozen #11 the fault class seeded here is NOT reachable via legitimate MCP
+ingest ("structurally broken `depends_on` is **not reachable via legitimate MCP ingest**"):
+structural validation gated create/update since 002 delivery and archives only
+snapshot validated bytes, so the residual entry is out-of-band corruption only.
+The seeds below are therefore built by direct record surgery (the F6 threat
+model's attack surface, 「需带外篡改前提」), and the clause they pin lands at FULL
+BINDING STRENGTH as defense-in-depth ("The clause still lands at full binding
+strength as defense-in-depth: parity + fail-closed posture are required
+regardless, and the SC-014 unparseable-archive variant seed guarantees identical
+refusal if a corrupted archive ever surfaces.") — not as coverage of a
+high-frequency legitimate path.
+
+RED-first attribution table (observed at HEAD b63dc3e; every seeded test asserts
+behavior that lands with the T043→T044→T045 chain — real pytest ids below,
+per-instance; per-id container captures recorded in the tasks.md implement record):
 
 | test id | observed today (HEAD) | unimplemented behavior it asserts (lands at) |
 |---|---|---|
-| ``test_non_list_depends_on_refused_naming_defect[local-backend]`` | apply SUCCEEDS: local ``restore_skill``'s catch at re-anchored local.py L643–648 swallows the structural ValueError ⇒ ``depends_on = None``, the canonical rebuild silently DROPS the declaration (「declarations evaporate」 — exactly the silent-drop class DR-R3F01 forbids), installs the skill as a new version and consumes the archive dir | step-5 strict structural parse inside the boundary ⇒ verbatim ``DEPENDENCY_UNRESOLVED`` naming the non-list defect + zero writes incl. archive preserved (T044 prepare hoist step 5; DR-R3F01) |
-| ``test_non_list_depends_on_refused_naming_defect[sqlite-backend]`` | apply SUCCEEDS: sqlite ``restore_skill`` raw-copies the tampered archive bytes into skills+versions rows — the broken non-list field is installed verbatim (the raw-copy divergence class; #12 parity falls out structurally when both backends write the shared prepared payload) | same step-5 refusal on both backends (T044 + T045 shared payload; NFR-004) |
-| ``test_non_string_entry_refused_naming_defect[local-backend]`` | apply SUCCEEDS — identical silent-drop mechanism to the non-list form (the per-entry ValueError is swallowed by the same catch ⇒ declarations evaporate) | step-5 refusal naming the non-str-entry defect; zero writes + archive preserved (T044) |
-| ``test_non_string_entry_refused_naming_defect[sqlite-backend]`` | apply SUCCEEDS — raw-copy installs ``depends_on: [7]`` verbatim into the store | same step-5 refusal (T044/T045; NFR-004) |
-| ``test_invalid_slug_entry_refused_naming_defect[local-backend]`` | apply SUCCEEDS — identical silent-drop mechanism (invalid-slug ValueError swallowed ⇒ declarations evaporate) | step-5 refusal naming the invalid-slug defect (not an unresolvable-id framing); zero writes + archive preserved (T044) |
-| ``test_invalid_slug_entry_refused_naming_defect[sqlite-backend]`` | apply SUCCEEDS — raw-copy installs ``depends_on: [BAD_SLUG_X]`` verbatim into the store | same step-5 refusal (T044/T045; NFR-004) |
+| ``test_non_list_depends_on_failclosed_naming_structural_defect[local-backend]`` | apply SUCCEEDS: local ``restore_skill``'s depends_on guard (store/local.py L643–648 at HEAD — the artifact's "L469–474 catch", triage-era coordinates) swallows the structural ValueError ⇒ ``depends_on = None`` ⇒ declarations evaporate from the canonical rebuild; the skill installs WITHOUT any dependency declaration and the archive dir is consumed (shutil.rmtree) — THE silent-drop this module exists to eliminate | step-5 strict structural parse inside the boundary ⇒ verbatim ``DEPENDENCY_UNRESOLVED`` NAMING THE STRUCTURAL DEFECT + zero writes incl. archive preserved (T044 prepare hoist step 5; DR-R3F01; Constitution III/VI defense-in-depth) |
+| ``test_non_list_depends_on_failclosed_naming_structural_defect[sqlite-backend]`` | apply SUCCEEDS: sqlite raw-copies the tampered archive bytes (broken frontmatter line included) into skills+versions rows — no structural parse exists anywhere on this path at HEAD; the corrupt declaration goes live verbatim | same step-5 refusal on both backends, observable-identical (T044 + T045 shared prepared payload — "#12 parity falls out structurally") |
+| ``test_non_string_entry_depends_on_failclosed_naming_structural_defect[*]`` | apply SUCCEEDS on both legs via the same two mechanisms (local L643–648 catch swallows the entry-type ValueError ⇒ install without declarations; sqlite raw-copy installs the list[int]) — no refusal of any family surfaces at HEAD | step-5 refusal naming the non-str-entry defect class on both backends (T044) |
+| ``test_invalid_slug_entry_depends_on_failclosed_naming_structural_defect[*]`` | apply SUCCEEDS on both legs via the same two mechanisms — no refusal of any family surfaces at HEAD | step-5 refusal naming the invalid-slug defect class on both backends (T044) |
 
-HEAD mechanism capture (throwaway diagnostic run against both backends this
-round — /tmp scratch only, never committed; the delivery evidence remains the
-container runs): every leg's apply PROCEEDS with ``ok=True``. On LOCAL all
-three forms install a skill whose frontmatter carries NO ``depends_on`` key at
-all — the declaration evaporated through the re-anchored L643–648 catch, which
-is "rather than dropping or ignoring the declarations" (DR-R3F01 fragment) made
-concrete — and the archive dir is consumed. On SQLITE the raw tampered value is
-installed verbatim (``42`` int / ``[7]`` list / ``['BAD_SLUG_X']`` list; reading
-the installed bytes back through the product parser STILL RAISES each form's
-branch error) and the archived row is deleted. Same proceed-observation,
-divergent downstream corruption: the local half is this module's silent-drop
-regression net ("declarations evaporate"), the sqlite half is the raw-copy
-divergence class that #12 parity closes structurally when both backends write
-the shared prepared payload (T045).
+Attribution cross-check against tasks.md task texts (not this dispatch's速览):
+every red asserts ONLY behavior whose landing point is named in T043/T044/T045
+own text — T044 enumerates prepare step 5 verbatim ("strict structural parse of
+archived `depends_on`" per §5) plus the coercion-removal obligation and the
+zero-write/parity acceptance line; T043 supplies the digest field era this
+module's no-digest fixture mirrors behind a PRAGMA guard (pre-feature archives
+legitimately lack it, never refused for absence alone); T045 is the shared
+prepared-payload write that makes #12 parse-parity structural. GREEN-first legs:
+NONE — no restore-path dependency validation of ANY kind exists at HEAD (the
+A6 warning surface on successful legacy restores is T038 t5's territory, not
+duplicated here), so nothing already-shipped is pinned by this module.
 
-GREEN-first legs declared: **NONE this round** — no restore-path dependency
-validation of ANY kind exists at HEAD, so all six instances are designed reds
-(contrast T038's t4/t5 nets and T040's vacuous-parity note, which remain in
-their own modules).
+Design decisions recorded (construction reasons; carrier disclosures required):
 
-Design decisions recorded (construction reasons, dispatch-required):
+1. Structural boundary vs T040/T039 (duplicate-drift prevention, bidirectional):
+   this module seeds ONLY STRUCTURALLY BROKEN ``depends_on`` values — the three
+   raise-condition families of ``parse_depends_on_value`` at HEAD
+   (store/skill.py L144–167: non-list L153–155 / non-str entry L159–161 /
+   invalid-slug entry L162–164; the task text's "skill.py L144–167" anchor is
+   exact at HEAD). Well-formed list + absent ids (step-6 existence resolution)
+   is T040's landed module — ZERO ghost ids are seeded here, and every seeding
+   gate below machine-proves parse FAILURE through the product's own parser,
+   mirroring T040's gate that machine-proved parse validity. The digest-mismatch
+   AND broken-depends_on co-seeded precedence combination is T039 t4's — never
+   re-authored here; this module asserts NO §5 ordering semantics (single-fault
+   isolation per seed).
 
-1. Form coverage = the HEAD raise-branch enumeration, one case per branch:
-   non-list value (``depends_on: 42`` — an int scalar; yaml yields ``int``, so
-   no reading can mistake it for a declared id), non-str entry
-   (``depends_on: [7]`` — list-shaped but the entry fails the str check, i.e.
-   strictly deeper than form A in the parser's own order), invalid-slug entry
-   (``depends_on: [BAD_SLUG_X]`` — strings throughout, SLUG_RE rejects). The
-   task text anchors the raise conditions at skill.py L144–167; VERIFIED exact
-   at HEAD 63d6528 (branch spans L153–155 / L159–161 / L162–164 — quoted as
-   source anchors above, not contract wording). Value-choice rationale for the
-   "(not an id)" contrast: forms A/B contain NO slug-shaped token anywhere in
-   the fault, so a pure id-naming implementation has nothing legitimate to
-   name; form C's single string entry IS the defect — a faithful naming must
-   describe its slug-validity failure (leg-P vocabulary below requires
-   exactly that), and an existence-framed refusal over it trips leg N.
+2. No-digest seed shape (task text pins "WITH NO recorded digest" — single-fault
+   attribution): after surgery the recorded digest is CLEARED to the era-
+   independent legacy shape under either schema era (local: ``content_sha256``
+   key removed from ``_meta.json``; sqlite: ``archived.content_sha256`` set NULL
+   when the PRAGMA-guarded column exists — fixture mirror of T043's additive
+   nullable migration, sibling precedent), and absence is asserted at seed time.
+   With identity intact (name untouched = key slug ⇒ §5 step 3 clean) and target
+   absent after delete-archive (§1-C5 premise "restore requires target absent ⇒
+   no stored base exists"; precondition-asserted in the helper), step 4 branches
+   A6 proceed-with-warning ("missing ⇒ A6 proceed-with-warning — never a refusal
+   source") and CANNOT refuse. The only possible first failing prepare step in a
+   conforming implementation is therefore step 5 — exactly this task's seam,
+   interlocking with T040's step-4 semantics: under the A6 path this check still
+   fails closed (§1-C5: "Applies **regardless of digest presence**…"; spec FR-013:
+   "it is independent of digest presence — a legacy archive without a recorded
+   content digest still takes A6's proceed-with-warning path for byte
+   verification, but this dependency check runs regardless, so A6 never exempts
+   an unresolvable declared dependency"). Era honesty post-T043: real pre-feature
+   archives legitimately lack the field, so no-digest + broken-depends_on is a
+   legitimate legacy shape in every era; a digest-bearing variant would break
+   single-fault isolation (post-surgery bytes mismatch a product-recorded
+   digest ⇒ step 4 could refuse first).
 
-2. Single-fault isolation per seed (§5 steps 1–7 walked): archive present via
-   the real product create→delete-archive flow (step 1 clean); target absent
-   after delete-archive, precondition-asserted (step 2 clean — restore requires
-   its target absent, so this is the EXPECTED state, not a fault); frontmatter
-   ``name`` untouched = storage-key slug, every other key byte-equal pre/post
-   surgery (step 3 clean, gate-enforced); digest CLEARED to the era-independent
-   legacy shape and absence asserted at seed time (§5 step 4 branches A6
-   proceed-with-warning and cannot refuse; the verbatim-code gate simultaneously
-   proves this direction — a ``RESTORE_REJECTED`` for MISSING digest would fail
-   it). The seeded structural fault is step 5; steps 6–7 sit behind it in the
-   enumeration and are unreachable once parsing fails. This is the task-text-
-   pinned seed shape ("WITH NO recorded digest"): with no digest interference,
-   ANY refusal necessarily belongs to the dependency family — single-fault
-   isolation interlocks with T040's step-4 「never a refusal source」 semantics
-   from the other side (T040 test 2 proved it for ghost ids; this module proves
-   it for structural defects).
+3. Structural-defect NAMING machine criterion (carrier decision disclosed —
+   T038 A6-carrier / T039 decision-4 precedent): message WORDING is unpinned by
+   any frozen artifact; the catalog obligation is "message names each
+   unresolvable/unparseable declaration explicitly" and §5 operationalization
+   names the three classes. Machine-checkable proxy = PER-SHAPE defect-vocabulary
+   containment over the ServiceError message, with tolerance sets anchored ONLY
+   in artifact vocabulary (no speculative synonyms — escape-hatch phrasings that
+   miss these route via acceptance-relaxation OQ rather than silent widening):
+   non-list → ("list",) [§5 class name "non-list"; parser message "must be a
+   list of skill ids"]; non-str entry → ("string", "str") [§5 "non-str entry";
+   parser "entries must be strings"]; invalid-slug → ("slug", "skill id") [§5
+   "invalid slug"; parser "is not a valid skill id"]. The seeded defect VALUES
+   are chosen so none contains another shape's vocabulary tokens (e.g. the
+   invalid-slug entry 'bad_id' contains neither "slug" nor "skill id"), so an
+   implementation that merely echoes the value as an unresolvable ID cannot pass
+   the naming gate — teeth against exactly the forbidden misreading. The "(not
+   an id)" NEGATIVE side of the acceptance line has no separately pinned
+   carrier: it is enforced STRUCTURALLY (zero ghost ids seeded anywhere in this
+   module) plus the positive per-shape vocabulary gates; a blanket absence
+   assertion would be wrong because defect descriptions legitimately quote the
+   offending raw value. Residual risk recorded, not silently widened. The raised
+   CODE is asserted verbatim ``DEPENDENCY_UNRESOLVED`` (A9 binding name; catalog
+   §1.2 placement bullet scopes ALL restore dependency refusals to it), never
+   the ``RESTORE_REJECTED`` family ("Kept separate from `DEPENDENCY_UNRESOLVED`
+   so clients can discriminate fault families without parsing messages").
 
-3. Naming machine criterion (MY design per dispatch — disclosed, not silent):
-   NO frozen artifact pins refusal-message WORDING anywhere (the catalog binds only the code name and "message names each unresolvable/unparseable declaration explicitly"); carrier surface unpinned ⇒ same decision class as T038's A6-carrier note / T039 decision 4, residual risk recorded below. Quotation discipline for this paragraph: backticked items are designed machine-literal vocabulary (mirroring the HEAD parser-message fragments quoted in the header bullets), NOT artifact quotations; double-quoted spans remain byte-exact artifact citations. Two legs per form, both machine-checked:
-   - leg P (defect-naming containment): the message must contain ≥1 token from a disclosed per-form tolerance set — HEAD parser-message fragments' own vocabulary (`must be a list` / `not a list` / `list of skill ids`; `entries must be strings` / `must be strings` / `not a string` / `non-string`; `valid skill id` / `not a valid` / `invalid slug` / `slug`) PLUS the shared generic structural-family tokens (`structural`, `parse`). §5 operationalization itself names the failure family, so an implementation faithfully wording its refusal as a strict structural parse failure — or simply saying it could not be parsed — passes via the shared tokens. Case-insensitive containment.
-   - leg N (anti-misreading tripwire): the message must NOT contain the pure existence-refusal phrases (`does not exist` / `not found` — mirroring FORBIDDEN_EXISTENCE_TOKENS) — a step-5 parse refusal cannot legitimately speak of STORE existence, because a failed parse yields zero ids to resolve; any such phrasing is exactly the forbidden id-only misreading ("names the structural defect (not an id)").
-   Teeth direction verified by construction: removing FR-013 restore dependency
-   validation incl. the parse-fail branch (T058 removal-probe row (e)) lands
-   every leg in the silent-success ``pytest.fail`` of ``_assert_dep_refusal``,
-   and an implementation that refuses but names only ids fails BOTH legs for
-   forms A/B (no form vocabulary present; existence phrasing trips N) — the
-   criterion is not vacuous against exactly the misreading it polices.
-   Residual risk (both directions, honest): a faithful naming using wording
-   outside every tolerance set could false-red (mitigated by the breadth above
-   incl. the generic family); leg N's phrase list is deliberately narrow to
-   avoid over-pinning unpinned carrier prose.
+4. 「BOTH backends observable-identical」 encoding (dispatch disclosure): every
+   test rides tests/conftest.py::backend (local + sqlite) and the SHARED refusal
+   gate enforces ONE criterion set on both legs, so backend identity is
+   structurally enforced at gate level; a cross-instance equality assertion is
+   not black-box-pinnable inside one instance's run, and per the task text #12
+   parity "falls out structurally" once T045 lands the shared prepared payload.
+   The net still catches BOTH HEAD divergence shapes today: local silent-drop vs
+   sqlite raw-copy are captured per-id in the attribution table above (quickstart
+   §5 walk: "verify identical behavior from local and sqlite backends, archive
+   intact in both cases.").
 
-4. Zero-write encoding (acceptance: "zero writes incl. archive preserved"):
-   full-store snapshots around every demanded refusal — local = every file
-   under both scope roots byte-for-byte; sqlite = all-six-table row dumps ⇒ no
-   active file, no version/history row, no audit/archive/status churn by
-   construction (dep-validation §7 discipline) — PLUS named sub-assertions per
-   the acceptance wording: archive fingerprint intact/unconsumed, target stays
-   absent (no active file written), recorded digest still ABSENT after the
-   refusal (the refusal never annotates or repairs the record into a digest-bearing shape — legacy shape preserved), proposal live-pending with no applied_at. The mechanism-level hoist "executed BEFORE any write and INSIDE the apply serialization boundary" is T044's task text and is not black-box-pinnable here (T040 decision-5 precedent); this module pins the observable atomicity only.
+5. Zero-write encoding ("zero writes incl. archive preserved" — acceptance
+   wording): a refused apply raises with NOTHING committed anywhere — full-store
+   snapshots around each op (local: every file under both scope roots byte-for-
+   byte; sqlite: all-six-table row dumps ⇒ no active file, no version/history
+   row, no audit/archive/status churn by construction) + named sub-assertions:
+   archive fingerprint intact/unconsumed (bytes + listing), the source skill
+   stays absent, its proposal stays live-pending. The mechanism-level hoist into
+   lock/transaction interior lands at T044 and is not black-box-pinnable by
+   design (T040 decision-5 precedent).
 
-5. 「both backends identical behavior」 encoding: the tasks.md dual-backend rule
-   IS the canonical house encoding — every behavior test rides conftest
-   ``backend`` parametrization and "observable divergence = defect" (NFR-004);
-   both legs execute IDENTICAL gate code forming the same observation
-   vocabulary, so any local/sqlite semantic split flips exactly one leg red.
-   Considered-and-declined: an env-swapped in-test cross-kind parity carrier
-   à la T040 test 3's digest-axis equality — (a) parametrization is the pinned
-   dual-backend mechanism repo-wide; (b) two-services-in-one-fn construction
-   carries this repo's demonstrated fixture-fragility class (T034 §7 env-leak);
-   (c) the dispatch's backend obligation for THIS task is per-id HEAD
-   failure-mode capture across the local-evaporate/sqlite-raw-copy split, which
-   the parametrized run + attribution table above delivers. Declared here so
-   the choice is auditable rather than silent; cross-kind refusal equality
-   post-T044/T045 additionally falls out STRUCTURALLY (D-05: both backends feed
-   on one shared service-layer prepare step — "parity falls out structurally").
+6. Broad capture classes for honest HEAD observation: ``_capture_apply_checked``
+   classifies ('refused', ServiceError) / ('proceeded', result) / ('crashed',
+   non-ServiceError exception) — the third class exists because a sibling module
+   observed an uncaught post-commit crash as a real HEAD failure mode; the gate
+   treats ANY non-refusal outcome as red with the observation embedded verbatim.
 
-6. Division declarations (duplicate-drift prevention, BOTH directions):
-   - vs T039 t4 (landed module test_restore_state_revalidation.py): that seed
-     co-seeds digest-mismatch AND a non-list SCALAR to pin the FIRST-FAILURE
-     winner (step 4 beats step 5) — precedence/ordering semantics. This module
-     seeds SINGLE faults with NO recorded digest and asserts ZERO ordering
-     semantics (§5 consumed by pointer; only steps 4/5 fragments quoted); the
-     two modules never re-author each other's combination, and no co-seeded foil
-     appears here (decision: single-fault isolation is what makes every demanded
-     refusal attributable to step 5 alone). The non-list CLASS appears in both
-     modules by design — different assertion targets (winner ordering vs
-     standalone defect naming), not duplicate drift.
-   - vs T040 (landed module test_restore_dangling_dependencies.py): that module owns the STRUCTURALLY VALID absent-id class (well-formed list of valid slugs, step-6 existence resolution, EACH-id naming). This module's forms are exactly the classes its surgery gate REFUSES to seed — tasks.md's T040 implement record characterizes that gate as "(non-list / non-str-entry / invalid-slug classes NEVER seeded here)" — the boundary is machine-checked in BOTH directions: T040's gate asserts the product parser RETURNS the ghost list; mine asserts the product parser RAISES with this form's branch anchor. No seed here can drift into ghost-id semantics (no form yields a parsed id at all), and no valid-slug-only list is seeded.
-   - A6 warning surface on a SUCCESSFUL legacy restore stays T038 t5's pin; whether an A6 warning also rides an operation doomed to refuse at step 5 is NOT asserted here (carrier unpinned for refused ops — T040 decision-7 precedent). Propose-side behavior deliberately unseeded: SC-014 pins the apply-time seam — spec records it "is refused at apply time inside the serialization boundary" (spec.md SC-014; quickstart §5 walks apply-time refusals) and ``_propose_restore`` is a pure key lookup at HEAD.
+7. Considered-and-NOT-asserted: (a) whether an A6 proceed-with-warning surface
+   also rides an operation doomed to refuse at step 5 — no frozen artifact pins
+   warning-carrier behavior for refused ops (T040 decision-7 precedent; the A6
+   warning obligation on SUCCESSFUL legacy restores is T038 t5's pin, not
+   duplicated here); (b) propose-side behavior for unparseable archives —
+   FR-013/SC-014 are apply-time obligations and ``_propose_restore`` stays a
+   pure key lookup at HEAD (A8); every refusal here is seeded apply-side;
+   (c) the exact ValueError TEXT step 5 surfaces — implement discretion; gates
+   target defect-class vocabulary, of which echoing the parser's own message is
+   one legitimate carrier among those named in decision 3.
 
-7. Considered-and-recorded adjacent-field coercion note (NOT asserted here):
-   local's restore region also repairs degraded ``description``/``tags`` at the
-   same site (`description=str(fm.get("description") or "")`,
-   `tags=list(raw_tags) if isinstance(raw_tags, list) else []` — HEAD local.py
-   L651–L652). §5 operationalization assigns their removal from the prepare
-   path to T044 ("a degraded value fails step 7 instead of being repaired");
-   this module seeds only the ``depends_on`` structural classes and asserts
-   nothing about adjacent fields.
+Out-of-band premise (why fixtures touch stored records directly): frozen #11 —
+structurally broken ``depends_on`` cannot survive legitimate ingest into an
+archive (structural validation gated create/update since 002 delivery; archives
+snapshot validated bytes), so a corrupted archive is reachable ONLY via
+out-of-band corruption ("需带外篡改前提", boxer-findings F6). Direct record
+surgery IS the attack surface this task pins as defense-in-depth; everything up
+to each seeded fault runs through product APIs (create → delete-archive via
+propose+apply). The sqlite digest-column fixture mirrors T043's persisted
+additive-nullable shape behind a PRAGMA guard ⇒ every seed stays valid before
+AND after that migration lands; assertions target product behavior, never the
+schema mechanism.
 
-Out-of-band premise (why fixtures touch stored records directly): archives only
-snapshot validated bytes and structurally broken declarations cannot survive
-legitimate ingest into an archive (structural validation gated create/update
-since 002; frozen #11 reachability conclusion quoted above), so the seeded
-shape is reachable ONLY via out-of-band corruption — boxer-findings F6's
-「需带外篡改前提」. Direct record surgery is therefore the attack surface itself;
-everything up to each seeded fault runs through product APIs (create →
-delete-archive via propose+apply). The sqlite digest helpers mirror T043's
-persisted additive-nullable column shape behind a PRAGMA guard ⇒ every seed
-stays valid before AND after that migration lands (era-independent legacy
-shape); assertions target product behavior, never the schema mechanism.
-
-Dual-backend: every test rides ``tests/conftest.py::backend`` (local + sqlite);
-observable divergence between the legs would itself be a defect (NFR-004). Zero
-skip/skipif markers; no environment-conditional exits. C-0 citation rule NOT
-engaged (no lifecycle-contracts §5 retention semantics discussed, no GC invoked
-by this module). Standing rule 7 N/A: single-threaded deterministic
-constructions only. A9 names verbatim per standing rule 2: ``DEPENDENCY_UNRESOLVED``
-/ ``RESTORE_REJECTED`` / ``content_sha256`` asserted as exact strings — no
-re-derivation, no renaming. T058 removal-probe row (e) designates this module's three variants as mutation targets for "remove FR-013 restore dependency validation incl. parse-fail branch ⇒ BOTH SC-014 variant tests red" — base variant rides with T040's landed module.
+Dual-backend: observable divergence between the legs would itself be a defect
+(NFR-004). Zero skip/skipif markers; no environment-conditional exits. C-0
+citation rule NOT engaged (no lifecycle-contracts §5 retention semantics
+discussed, no GC invoked by this module). Standing rule 7 N/A: single-threaded
+deterministic constructions only. A9 names verbatim per standing rule 2:
+``DEPENDENCY_UNRESOLVED`` / ``RESTORE_REJECTED`` / ``content_sha256`` asserted as
+exact strings — no re-derivation, no renaming. T058 removal-probe row (e)
+designates this module's unparseable variant + T040's base variant as the
+mutation target for "remove FR-013 restore dependency validation incl. parse-fail
+branch": a gate that stays green under that removal is not this feature's
+acceptance — here the removal lands every leg in the pytest.fail branch below
+(the refusal never materializes ⇒ silent install).
 """
 from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -210,71 +220,47 @@ from tests.helpers import build_skill_content, valid_skill_body
 DEPENDENCY_UNRESOLVED = "DEPENDENCY_UNRESOLVED"   # error catalog §1.1 binding name —
                                                   # §1.2 placement bullet scopes ALL
                                                   # restore dependency refusals here
-RESTORE_REJECTED = "RESTORE_REJECTED"             # the never-merged sibling family;
-                                                  # a MISSING-digest refusal surfacing
-                                                  # under this code would violate §5
-                                                  # step 4 and is caught by the
-                                                  # verbatim-code gate below
+RESTORE_REJECTED = "RESTORE_REJECTED"             # the NEVER-merged sibling family
 DIGEST_FIELD = "content_sha256"                   # data-model §5 field name
 
-# Leg N's anti-misreading tripwire (decision 3): pure existence-refusal phrases.
-# A step-5 parse refusal yields ZERO ids to resolve, so it cannot legitimately
-# speak of store existence; any such phrasing is the id-only misreading the
-# acceptance line forbids ("names the structural defect (not an id)"). Deliberately
-# narrow — over-pinning unpinned carrier prose is rejected (decision 3 residual risk).
-FORBIDDEN_EXISTENCE_TOKENS = ("does not exist", "not found")
+# The DR-R3F01 verbatim blockquote inner sentence — ONE canonical copy at source
+# level (the module docstring bullet carries an identical copy; both are checker-
+# verified byte-exact against contracts/dependency-validation.md §5). Gates
+# interpolate this constant so every runtime citation stays unaltered by
+# construction (acceptance: "DR-R3F01 text quoted unaltered wherever cited in
+# tests/comments").
+DR_R3F01_QUOTE = "If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well."
 
-# Shared generic structural-family tokens accepted across all three forms: §5's
-# operationalization names the failure family itself, so a faithful implementation
-# wording "...fails strict structural parse..." / "...could not be parsed..." passes.
-SHARED_DEFECT_TOKENS = frozenset({"structural", "parse"})
+# --- the three seeded structural-defect shapes (task text: "non-list value,
+#     non-str entry, or invalid-slug entry" = exactly the parse_depends_on_value
+#     raise conditions at HEAD store/skill.py L144–167; decision 1). Each raw
+#     frontmatter line is inserted verbatim into the archive's canonical
+#     frontmatter by surgery; EXPECTED_RAW pins what YAML must hand the parser so
+#     the seeding gate proves WHICH raise branch the seed exercises. Defect VALUES
+#     are vocabulary-free (decision 3): none contains "list"/"string"/"str"/
+#     "slug"/"skill id", so echoing a value as an unresolvable id cannot pass a
+#     naming gate vacuously.
 
+DEFECT_NON_LIST_LINE = "depends_on: solo-corrupt-value"    # YAML scalar str → non-list branch (L153–155)
+DEFECT_NON_LIST_EXPECTED_RAW = "solo-corrupt-value"
+DEFECT_NON_STR_ENTRY_LINE = "depends_on: [1337]"           # list[int] → entry-type branch (L159–161)
+DEFECT_NON_STR_ENTRY_EXPECTED_RAW = [1337]
+DEFECT_INVALID_SLUG_LINE = "depends_on: ['bad_id']"        # underscore fails SLUG_RE → invalid-slug branch (L162–164)
+DEFECT_INVALID_SLUG_EXPECTED_RAW = ["bad_id"]
 
-@dataclass(frozen=True)
-class DefectForm:
-    """One ``parse_depends_on_value`` raise branch — exactly the task text's
-    enumeration ("non-list value, non-str entry, or invalid-slug entry").
-    HEAD re-anchor coordinates per form live in the module docstring."""
-
-    key: str                     # attribution-table token ("non-list" / ...)
-    raw_line: str                # exact frontmatter line seeded into archive
-    expected_parsed: object      # value YAML must yield — class-certainty gate
-    parser_anchor: str           # HEAD raise-message fragment proving the branch
-    vocabulary: frozenset        # leg-P accepted defect-naming tokens (lowercase)
-
-
-# The three seeded forms, one per HEAD raise branch (decision 1). Value choices
-# keep every fault free of unambiguous id-shaped tokens except form C's entry,
-# which IS the seeded defect (see decision 1 for the "(not an id)" rationale).
-FORM_NON_LIST = DefectForm(
-    key="non-list value",
-    raw_line="depends_on: 42",
-    expected_parsed=42,
-    parser_anchor="must be a list of skill ids",
-    vocabulary=frozenset({"must be a list", "not a list", "list of skill ids"})
-    | SHARED_DEFECT_TOKENS,
-)
-FORM_NON_STR_ENTRY = DefectForm(
-    key="non-str entry",
-    raw_line="depends_on: [7]",
-    expected_parsed=[7],
-    parser_anchor="entries must be strings",
-    vocabulary=frozenset({"entries must be strings", "must be strings",
-                          "not a string", "non-string"}) | SHARED_DEFECT_TOKENS,
-)
-FORM_INVALID_SLUG = DefectForm(
-    key="invalid-slug entry",
-    raw_line="depends_on: [BAD_SLUG_X]",
-    expected_parsed=["BAD_SLUG_X"],
-    parser_anchor="is not a valid skill id",
-    vocabulary=frozenset({"valid skill id", "not a valid", "invalid slug",
-                          "slug"}) | SHARED_DEFECT_TOKENS,
-)
+# Per-shape defect-vocabulary tolerance sets — anchored ONLY in artifact
+# vocabulary (§5 operationalization class names + the parser's own raise-message
+# words), decision 3. Any() containment: one accurate class descriptor per
+# message is the acceptance criterion ("refusal names the structural defect").
+DEFECT_VOCABULARY = {
+    "non-list": ("list",),
+    "non-str-entry": ("string", "str"),
+    "invalid-slug": ("slug", "skill id"),
+}
 
 
-# --- seeding helpers (house pattern — T038/T039/T040 sibling modules: everything
-#     up to the seeded fault runs through the service API; surgery only on records.
-#     Reimplemented module-local per the self-contained-fixtures boundary.)
+# --- seeding helpers (house pattern, T038/T039/T040 sibling modules: everything
+#     up to the seeded fault runs through the service API; surgery only on records)
 
 def _seed(service, scope: str, slug: str):
     """Create + apply a skill so an archive/delete flow has a live source."""
@@ -290,8 +276,8 @@ def _seed(service, scope: str, slug: str):
 def _archive_via_delete(service, scope: str, slug: str) -> str:
     """Delete ``slug`` through the ordinary propose+apply flow so a real archive
     entry exists; returns its storage key (``<slug>__<stamp>`` shape). The target
-    is ABSENT afterwards — restore's precondition and FR-013's newly-declared
-    premise (§1-C5: "restore requires target absent ⇒ no stored base exists")."""
+    is ABSENT afterwards — restore's precondition and §1-C5's newly-declared
+    premise ("restore requires target absent ⇒ no stored base exists")."""
     d = service.propose(action="delete", scope=scope, skill_id=slug,
                         reason=f"archive {slug}")
     assert d["ok"], d
@@ -306,14 +292,14 @@ def _archive_via_delete(service, scope: str, slug: str) -> str:
 def _propose_restore(service, scope: str, slug: str) -> str:
     """propose(action=restore) is a pure key lookup + presence check at HEAD and
     must keep succeeding for every seeded fault here (all refusals are apply-side;
-    decision 6 — SC-014 pins the APPLY-time seam)."""
+    decision 7(b) — FR-013/SC-014 pin the APPLY-time seam, A8)."""
     p = service.propose(action="restore", scope=scope, skill_id=slug,
                         reason=f"restore {slug}")
     assert p["ok"], p
     return p["proposal_id"]
 
 
-# --- out-of-band archive surgery (the F6 attack surface; decision-1 gates) ------
+# --- out-of-band archive surgery (the frozen-#11 attack surface; decision 1/7) --
 
 def _tamper_frontmatter_lines(text: str) -> list[str]:
     """Split canonical content into (frontmatter lines incl. both ``---``
@@ -329,71 +315,51 @@ def _join_parts(fm_lines: list[str], body_lines: list[str]) -> str:
     return "\n".join(fm_lines + body_lines)
 
 
-def _insert_broken_depends_on(text: str, form: DefectForm) -> str:
+def _add_structural_defect(text: str, defect_line: str, expected_raw, token: str) -> str:
     """THE seeded fault (decision 1): insert ONE raw frontmatter line whose value
-    is STRUCTURALLY BROKEN per exactly one ``parse_depends_on_value`` raise branch.
+    is STRUCTURALLY BROKEN — just before the closing fence so every other byte
+    stays identical.
 
-    This gate is the INVERSE of T040's parse-validity gate — machine-proofed in
-    both directions so the module boundary can never drift silently: here the
-    product parser MUST RAISE with this form's anchor, which proves the seed
-    belongs to T041's structural-defect class and NEVER to T040's absent-id
-    class nor an incidental whole-frontmatter degradation.
-
-    Gates asserted on every seed:
-      (a) no pre-existing ``depends_on`` key — the inserted line is the sole
-          fault injection;
-      (b) after surgery the product parser yields EXACTLY ``form.expected_parsed``
-          for the field value (value equality AND type identity) — YAML class
-          certainty (an int stays an int, a flow-list keeps its element types);
-          a degraded/absent frontmatter fails here loudly instead of morphing
-          the fault (§4 silent-degradation trap: ``split_markdown`` returns
-          ``fm={}`` on corrupt YAML — that shape would erase depends_on and is
-          NOT this module's class);
-      (c) ``parse_depends_on_value`` RAISES ValueError carrying this form's HEAD
-          parser-anchor fragment — branch classification machine-checked;
-      (d) every other frontmatter key equal pre/post — identity/description/tags
-          untouched so §5 step 3 cannot be this seed's failure source;
-      (e) body bytes identical and the defect token absent from the original
-          content (collision hygiene)."""
+    Seeding gates (all product-parser-based, so a slip fails loudly at seed time):
+    (a) frontmatter must NOT degrade to ``{}`` — split_markdown silently returns an
+        empty dict on YAML failure and the fault would evaporate before step 5;
+    (b) the parsed raw value equals ``expected_raw`` EXACTLY ⇒ the seed exercises
+        precisely the intended raise branch, nothing adjacent;
+    (c) ``parse_depends_on_value`` RAISES ValueError on it ⇒ any conforming step-5
+        strict parse must fire (this is T040's validity gate mirrored — this module
+        may only ever seed structural defects);
+    (d) every other frontmatter key stays byte-equal pre/post surgery (identity
+        intact ⇒ §5 step 3 cannot be this seed's failure source);
+    (e) no incidental body collision with the defect token."""
     fm, body = _tamper_frontmatter_lines(text)
-    before_fm = split_markdown(text).frontmatter
-    assert "depends_on" not in before_fm, (
-        "surgery gate: canonical create/archive content must carry no depends_on "
-        f"key — the inserted line is the sole fault injection; got {before_fm!r}")
-
-    out = _join_parts(fm[:-1] + [form.raw_line, fm[-1]], body)
+    out = _join_parts(fm[:-1] + [defect_line, fm[-1]], body)
     assert out != text, "surgery did not change the archive content"
-
     parsed = split_markdown(out)
-    after_fm = parsed.frontmatter
-    assert isinstance(after_fm, dict) and "depends_on" in after_fm, (
-        f"surgery gate: frontmatter must survive parsing with the depends_on key "
-        f"present — degradation to fm={{}} is §4's silent-degradation class, not "
-        f"this module's structural-defect class; got {after_fm!r}")
-    value = after_fm["depends_on"]
-    assert value == form.expected_parsed and type(value) is type(form.expected_parsed), (
-        f"surgery gate: seeded depends_on must parse to exactly "
-        f"{form.expected_parsed!r} (type {type(form.expected_parsed).__name__}), "
-        f"got {value!r}")
-
-    with pytest.raises(ValueError) as excinfo:
-        parse_depends_on_value(value)
-    assert form.parser_anchor in str(excinfo.value), (
-        f"surgery gate: the raise must come from this form's parser branch "
-        f"({form.key!r}); anchor {form.parser_anchor!r} missing from "
-        f"{str(excinfo.value)!r}")
-
+    got_fm = parsed.frontmatter
+    assert isinstance(got_fm, dict) and "name" in got_fm, (
+        f"surgery gate: frontmatter degraded to {got_fm!r} — a YAML-level break "
+        "would evaporate the fault before step 5 instead of seeding it")
+    assert "depends_on" in got_fm, (
+        "surgery gate: depends_on must be PRESENT with a broken value — absence "
+        "is 'no dependencies', not this task's fault class")
+    assert got_fm["depends_on"] == expected_raw, (
+        f"surgery gate: raw parsed value must equal {expected_raw!r} exactly so "
+        f"the seed exercises precisely the intended raise branch, got {got_fm['depends_on']!r}")
+    raised = None
+    try:
+        parse_depends_on_value(got_fm["depends_on"])
+    except ValueError as exc:
+        raised = exc
+    assert raised is not None, (
+        "surgery gate: the product's OWN parser must raise on the seeded value — "
+        "this module may only seed STRUCTURAL defects (T040 boundary mirrored)")
     before = split_markdown(text).frontmatter
-    after = {k: v for k, v in after_fm.items() if k != "depends_on"}
+    after = {k: v for k, v in got_fm.items() if k != "depends_on"}
     assert before == after, (
         "dep surgery must not touch any other frontmatter key — identity stays "
         "intact so §5 step 3 cannot be this seed's failure source")
-    assert parsed.body == split_markdown(text).body, (
-        "surgery must leave the body bytes untouched")
-    if form is FORM_INVALID_SLUG:
-        assert "BAD_SLUG_X" not in text, (
-            "collision hygiene: the defect token must appear nowhere else in the "
-            "original archive content")
+    assert token not in parsed.body, (
+        f"no incidental body collision with the defect token {token!r}")
     return out
 
 
@@ -409,7 +375,7 @@ def _tamper_local_archive(backend, scope: str, key: str, transform) -> None:
 
 
 def _sqlite_archived_row(service, scope: str, key: str):
-    conn = service.backend._conn()   # house pattern (T026/T037 surgery precedent)
+    conn = service.backend._conn()   # house pattern (T026/T037/T040 surgery precedent)
     return conn.execute(
         "SELECT * FROM archived WHERE scope=? AND key=?", (scope, key)).fetchone()
 
@@ -436,12 +402,15 @@ def _apply_archive_surgery(service, kind: str, scope: str, key: str, transform):
     return row["content"]
 
 
+# --- digest axis: forced LEGACY shape (task text pins "WITH NO recorded digest";
+#     decision 2 — sibling-module precedent, era-independent under both eras) ----
+
 def _clear_recorded_digest(service, kind: str, scope: str, key: str) -> None:
-    """Force the LEGACY shape — no recorded digest present under EITHER schema
-    era (sibling-module precedent, reimplemented module-local): pre-T043 this is
+    """Force the LEGACY no-digest shape under EITHER schema era: pre-T043 this is
     native; post-T043 a real legacy row carries NULL / lacks the key entirely.
-    Keeps every seed's task-pinned "WITH NO recorded digest" contract valid when
-    T043's migration lands and new archives self-record."""
+    Without clearing, a post-surgery archive in the T043+ era would carry a
+    product-recorded digest over PRE-surgery bytes (mismatch ⇒ step 4 could refuse
+    first) and single-fault attribution would break."""
     if kind == "local":
         backend = service.backend
         _adir, _sm, meta_path = _local_archive_paths(backend, scope, key)
@@ -459,6 +428,9 @@ def _clear_recorded_digest(service, kind: str, scope: str, key: str) -> None:
         conn = service.backend._conn()
         cols = [r[1] for r in conn.execute("PRAGMA table_info(archived)")]
         if DIGEST_FIELD in cols:
+            # Fixture-side mirror of T043's additive nullable column (the guarded
+            # connect-time migration shape); assertions below target product
+            # behavior, never this schema mechanism.
             conn.execute(
                 f"UPDATE archived SET {DIGEST_FIELD}=NULL "
                 "WHERE scope=? AND key=?", (scope, key))
@@ -506,11 +478,10 @@ def _store_snapshot(service, kind: str) -> dict:
                 continue
             for p in sorted(Path(root).rglob("*")):
                 # OQ-012 (r051 adjudication): skip advisory lock scaffolding — 0-byte flocks
-                # materialized by file_lock's open(path, "a+") (store/lock.py:20; acquired at
-                # store/local.py L159 per-skill / L166 scope-level) inside apply()'s pre-write
-                # lock chain. Not store state: excluding them keeps the sweep aligned with its
-                # five disciplines' intent (no partial skill creation, no dropped stale entries,
-                # no archive removal, no status churn, no history row).
+                # materialized by file_lock's open(path, "a+") (store/lock.py; acquired inside
+                # apply()'s pre-write lock chain). Not store state: excluding them keeps the
+                # sweep aligned with its disciplines' intent (no partial skill creation, no
+                # dropped stale entries, no archive removal, no status churn, no history row).
                 if p.name == ".lock":
                     continue
                 if p.is_file():
@@ -554,20 +525,19 @@ def _snapshot_diff_summary(before: dict, after: dict) -> list[str]:
 
 
 def _assert_zero_write_store(before: dict, service, kind: str, *, event: str):
-    """Acceptance-critical sweep ("zero writes incl. archive preserved"): a
-    refused apply writes NOTHING anywhere — dep-validation §7 zero-write discipline (「no partial skill creation, no dropped stale entries, no archive removal, no status churn, no history row」) + T041 验收 wording."""
+    """Acceptance-critical sweep: a refused apply writes NOTHING anywhere —
+    dep-validation §7 zero-write discipline (「Every refusal in §1 performs all reads/validations **before** the first mutation and writes nothing on failure — no partial skill creation, no dropped stale entries, no archive removal, no status churn, no history row.") + T041 验收 ("zero writes incl. archive preserved")."""
     after = _store_snapshot(service, kind)
     problems = _snapshot_diff_summary(before, after)
     assert not problems, (
         f"{event}: a refused restore must write NOTHING to the store "
-        "(dep-validation §7 zero-write discipline; T041 验收: zero writes incl. "
-        f"archive preserved), but the following surfaces moved ({len(problems)}): "
-        + "; ".join(problems[:24]))
+        "(dep-validation §7 zero-write discipline), but the following surfaces "
+        f"moved ({len(problems)}): " + "; ".join(problems[:24]))
 
 
 def _archive_fingerprint(service, kind: str, scope: str, key: str) -> dict:
-    """Named 'archive kept intact' evidence (T041 验收 wording), separate from
-    the generic sweep so a failure message points straight at the archive."""
+    """Named 'archive preserved' evidence (T041 验收 wording), separate from the
+    generic sweep so a failure message points straight at the archive."""
     if kind == "local":
         backend = service.backend
         adir, sm, meta_path = _local_archive_paths(backend, scope, key)
@@ -591,249 +561,220 @@ def _assert_still_pending(service, pid: str):
         f"refused apply set applied_at={rec.get('applied_at')!r}")
 
 
-# --- refusal capture + gates (T038/T039/T040 gate-helper pattern; the naming
-#     criterion lives in _assert_defect_naming per decision 3) -------------------
+# --- refusal capture + gates (T040 gate-helper pattern extended with the honest
+#     observation classes of decision 6) ------------------------------------------
 
 def _capture_apply_checked(service, pid: str):
-    """(kind, payload) for one apply: ('refused', ServiceError) or
-    ('proceeded', result-dict). Captures WITHOUT failing — the shared primitive
-    behind every gate below; centralizing it guarantees both legs and all three
-    forms form observations identically."""
+    """(class, payload) for one apply: ('refused', ServiceError) | ('proceeded',
+    result-dict) | ('crashed', non-ServiceError exception). Captures WITHOUT
+    failing — the third class exists because a sibling module observed an
+    uncaught post-commit crash as a real HEAD failure mode (decision 6); any
+    outcome that is not a catalog refusal fails the gate below."""
     try:
         return ("proceeded", service.apply(pid, session="t041"))
     except ServiceError as e:
         return ("refused", e)
+    except Exception as e:   # noqa: BLE001 — honest observation, routed to pytest.fail
+        return ("crashed", e)
 
 
-def _assert_dep_refusal(captured, *, event: str, extra_context: tuple[str, ...] = ()):
-    """The module's refusal gate. apply must have raised ``ServiceError`` with the verbatim code ``DEPENDENCY_UNRESOLVED``; a silent success fails the test immediately with the observed result in its message — this is exactly how T058 removal-probe row (e) ("remove FR-013 restore dependency validation incl. parse-fail branch ⇒ BOTH SC-014 variant tests red") bites: removal lands every leg in this branch, and at HEAD the un-hardened path lands here too (local proceeds with declarations evaporated / sqlite raw-copies)."""
-    kind, payload = captured
+def _assert_failclosed_refusal(captured, *, event: str, shape: str,
+                               extra_context: tuple[str, ...] = ()):
+    """The module's refusal gate. apply must have raised ``ServiceError`` with the
+    verbatim code ``DEPENDENCY_UNRESOLVED``; a silent success (proceeded/crashed)
+    or any other family fails the test immediately with the observation embedded —
+    this is how DR-R3F01 and SC-014 falsifiability bite ("removing FR-013's
+    restore-dependency validation must make this test turn red." / T058 row (e)):
+    removal lands every leg in this branch."""
+    obs_class, payload = captured
     ctx = ("\n  " + "\n  ".join(extra_context)) if extra_context else ""
-    if kind != "refused":
-        result = payload
+    if obs_class != "refused":
         pytest.fail(
             f"{event}: apply MUST fail closed with {DEPENDENCY_UNRESOLVED} naming "
-            f"the structural defect and write nothing (DR-R3F01 verbatim clause, "
-            f"quoted unaltered in this module's docstring; T041 验收: refusal names "
-            f"the structural defect), but it SUCCEEDED with result={result!r}{ctx}")
+            f"the structural defect ({shape}) and write nothing — DR-R3F01 verbatim: "
+            f"{DR_R3F01_QUOTE} — but the observation was {obs_class!r}: {payload!r}{ctx}")
     e: ServiceError = payload
     assert e.code == DEPENDENCY_UNRESOLVED, (
-        f"{event}: expected verbatim code {DEPENDENCY_UNRESOLVED!r} — catalog "
-        f"§1.2 placement bullet scopes ALL restore dependency refusals to this "
-        f"single shared identifier, and it is Kept separate from "
-        f"{RESTORE_REJECTED!r} 「so clients can discriminate fault families "
-        f"without parsing messages」 — a {RESTORE_REJECTED!r} here would mean the "
-        f"missing digest itself refused (§5 step 4: missing ⇒ A6 proceed-with-"
-        f"warning — never a refusal source) or an identity/validator family "
-        f"misfire; got {e.code!r}: {e.message}{ctx}")
+        f"{event}: expected verbatim code {DEPENDENCY_UNRESOLVED!r} — catalog §1.2 "
+        f"placement bullet scopes ALL restore dependency refusals (incl. parse-failure "
+        f"fail-closed) to this single shared identifier, kept separate from "
+        f"{RESTORE_REJECTED!r} so clients can discriminate fault families without "
+        f"parsing messages; a {RESTORE_REJECTED!r} here could ALSO mean the missing "
+        f"digest itself refused (violating §5 step 4: recorded-digest verification "
+        f"when present (mismatch ⇒ `RESTORE_REJECTED`; missing ⇒ A6 proceed-with-warning "
+        f"— never a refusal source)) — got {e.code!r}: {e.message}{ctx}")
     return e
 
 
-def _assert_defect_naming(e: ServiceError, form: DefectForm, *, event: str):
-    """Decision-3's criterion in both legs (carrier unpinned by any frozen
-    artifact — design + residual risk disclosed in the module docstring).
-
-    leg P: the refusal names the STRUCTURAL DEFECT — ≥1 token of this form's
-    tolerance vocabulary must appear in the message. An implementation refusing
-    with a bare id-only framing carries no form vocabulary and fails here; the
-    acceptance line is quoted in the failure text so the gate points at its own
-    obligation.
-    leg N: anti-misreading tripwire — no pure existence-refusal phrase may
-    appear ("names the structural defect (not an id)"); a failed parse yields
-    zero ids, so store-existence language can only be the step-6 misreading."""
-    msg_lower = e.message.lower()
-    hits = sorted(tok for tok in form.vocabulary if tok in msg_lower)
-    assert hits, (
-        f"{event}: leg P — the refusal must NAME THE STRUCTURAL DEFECT "
-        f"({form.key!r}), not an id (T041 验收: 「refusal names the structural "
-        f"defect (not an id)」; §5 operationalization: parse failure ⇒ refusal "
-        f"naming the structural defect). Accepted vocabulary for this form: "
-        f"{sorted(form.vocabulary)} — none appears in the message: {e.message!r} "
-        f"(residual-risk direction recorded in docstring decision 3: faithful "
-        f"wording outside every tolerance set would false-red)")
-    forbidden = [tok for tok in FORBIDDEN_EXISTENCE_TOKENS if tok in msg_lower]
-    assert not forbidden, (
-        f"{event}: leg N — the refusal must name the structural defect, NOT an "
-        f"id (T041 验收); a step-5 parse refusal yields zero ids to resolve, so "
-        f"existence phrasing {forbidden} in the message is the forbidden id-only "
-        f"(step-6) misreading: {e.message!r}")
+def _assert_names_structural_defect(e: ServiceError, shape: str, *, event: str):
+    """Decision 3's criterion: the message must carry at least one defect-vocabulary
+    token of THIS shape (any-of containment — naming the structural defect is one
+    requirement per message, unlike T040's EACH-id individual assertions). The
+    seeded value is vocabulary-free so echoing it as an unresolvable id cannot pass
+    vacuously; wording beyond artifact vocabulary routes via acceptance-relaxation
+    OQ, not silent widening."""
+    vocab = DEFECT_VOCABULARY[shape]
+    assert any(tok in e.message for tok in vocab), (
+        f"{event}: the refusal must NAME THE STRUCTURAL DEFECT ({shape}) — task "
+        f"验收: refusal names the structural defect (not an id); §5 operationalization: "
+        f"parse failure ⇒ refusal naming the structural defect; catalog guarantee: "
+        f"message names each unresolvable/unparseable declaration explicitly — but no "
+        f"defect vocabulary {vocab} for shape {shape!r} appears in the message: "
+        f"{e.message!r}")
 
 
-# --- seed builder shared by all three tests --------------------------------------
+# --- seed builder shared by all three tests (single-fault isolation, decision 1/2)
 
-def _seed_unparseable_archive(service, kind: str, scope: str, slug: str,
-                              form: DefectForm):
-    """Create → delete-archive (product APIs) → structurally-broken depends_on
-    surgery (out-of-band premise; decision-1 gates enforce the raise branch) →
-    digest cleared to the era-independent legacy shape. Returns
-    (key, stored_content_after_surgery). The task-pinned seed shape is
-    single-fault: WITH NO recorded digest, so any refusal necessarily belongs to
-    the dependency family (decision 2's §5 walk)."""
+def _seed_unparseable_archive(service, kind: str, scope: str, slug: str, *,
+                              defect_line: str, expected_raw, token: str):
+    """Create → delete-archive (product APIs) → structural-defect surgery
+    (out-of-band premise) → digest cleared to the legacy shape. Returns the
+    archive key. Identity intact + target absent + NO recorded digest are all
+    asserted here ⇒ step 5 is the ONLY possible first failing prepare step in a
+    conforming implementation."""
     _seed(service, scope, slug)
     key = _archive_via_delete(service, scope, slug)
     assert service.backend.get_skill(scope, slug) is None, (
         f"precondition: {slug} must be absent after the delete-archive step — "
-        "the §1-C5 premise of this whole family (restore requires target "
-        "absent ⇒ no stored base exists)")
+        "the §1-C5 premise of this whole family (restore requires target absent "
+        "⇒ no stored base exists)")
 
-    stored = _apply_archive_surgery(
-        service, kind, scope, key, lambda t: _insert_broken_depends_on(t, form))
-    # Era-independent legacy shape under either schema era (decision 2 / §5 step
-    # 4: missing digest "never a refusal source" — the seed must stay that shape
-    # after T043's migration lands too).
+    _apply_archive_surgery(
+        service, kind, scope, key,
+        lambda t: _add_structural_defect(t, defect_line, expected_raw, token))
+
+    # No-digest shape pinned by the task text ("WITH NO recorded digest") —
+    # era-independent legacy shape under either schema era (decision 2).
     _clear_recorded_digest(service, kind, scope, key)
     assert _recorded_digest_now(service, kind, scope, key) is None, (
-        "seed contract: WITH NO recorded digest — the legacy-style shape this "
-        "task pins must hold at seed time under either schema era")
-    return key, stored
+        "seed precondition: the archive must carry NO recorded digest — with one "
+        "present, step-4 verification could become this seed's failure source and "
+        "single-fault attribution would break")
+    return key
 
 
-# Shared failure context for every form's gate (byte-exact fragments; DR-R3F01
-# itself is cited once canonically in the module docstring and pointed to from
-# here per the acceptance line's "quoted unaltered wherever cited" discipline).
-_REFUSAL_CTX = (
-    "§5 Fault-precedence step 5: strict structural parse of the archived "
-    "`depends_on` (failure ⇒ `DEPENDENCY_UNRESOLVED` naming the structural "
-    "defect — DR-R3F01 verbatim clause unchanged)",
-    "T041 验收: refusal names the structural defect (not an id); zero writes "
-    "incl. archive preserved",
-    "quickstart §5 walk: legacy-style archive whose `depends_on` field is "
-    "structurally broken (e.g. non-list) **with no recorded digest** → still "
-    "refused fail-closed per the R3-F01 verbatim clause "
-    "(contracts/dependency-validation.md §5) — A6 warning path never exempts "
-    "it; verify identical behavior from local and sqlite backends, archive "
-    "intact in both cases.",
-)
+# --- 1. non-list value shape -----------------------------------------------------
 
-
-# --- 1. Form A: non-list value --------------------------------------------------
-
-def test_non_list_depends_on_refused_naming_defect(backend):
-    """T041 body clause in its first enumerated form — a legacy-style archive whose ``depends_on`` is STRUCTURALLY BROKEN as a NON-LIST VALUE (int scalar here; the L153–155 raise branch at HEAD), WITH NO recorded digest. The DR-R3F01 verbatim clause (module docstring) demands fail-closed refusal — "the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well" — while local's silent-drop catch (re-anchored L643–648) currently EVAPORATES the declaration and sqlite raw-copies it; this instance is the regression net over exactly that split. Naming criterion = decision 3 legs P+N; zero-write + archive-preservation = acceptance wording via the snapshot sweep + named sub-assertions."""
+def test_non_list_depends_on_failclosed_naming_structural_defect(backend):
+    """tasks.md T041 body clause, non-list leg: a legacy-style archive whose depends_on field is STRUCTURALLY BROKEN (non-list scalar here) WITH NO recorded digest ⇒ apply fails closed with DEPENDENCY_UNRESOLVED NAMING THE STRUCTURAL DEFECT. DR-R3F01 verbatim (constant above; docstring bullet carries the identical copy): "If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well." This is THE regression net eliminating local's silent-drop (store/local.py L643–648 catch at HEAD)."""
     config, service, kind = backend
     scope = "global"
-    key, _stored = _seed_unparseable_archive(service, kind, scope, "e-skill",
-                                             FORM_NON_LIST)
+    key = _seed_unparseable_archive(
+        service, kind, scope, "e-skill",
+        defect_line=DEFECT_NON_LIST_LINE,
+        expected_raw=DEFECT_NON_LIST_EXPECTED_RAW,
+        token="solo-corrupt-value")
 
     pid = _propose_restore(service, scope, "e-skill")
     _assert_still_pending(service, pid)
     archive_before = _archive_fingerprint(service, kind, scope, key)
     before = _store_snapshot(service, kind)
 
-    e = _assert_dep_refusal(
-        _capture_apply_checked(service, pid),
-        event="unparseable-archive restore (non-list form; §5 step 5 seam)",
-        extra_context=_REFUSAL_CTX)
-    _assert_defect_naming(e, FORM_NON_LIST,
-                          event="non-list structural-defect refusal")
+    captured = _capture_apply_checked(service, pid)
+    ctx = (
+        "tasks.md T041 验收: refusal names the structural defect (not an id); zero writes incl. archive preserved; both backends identical behavior.",
+        "quickstart §5 walk: legacy-style archive whose `depends_on` field is structurally broken (e.g. non-list) **with no recorded digest** → still refused fail-closed per the R3-F01 verbatim clause",
+        "dep-validation §1-C5 A6-interaction cell: Applies **regardless of digest presence** — A6's proceed-with-warning path for byte verification never exempts this check (FR-013/US5-s5 triple-pinned L94/L188/L258; SC-014 both variants).",
+        "dep-validation §5 step 5: strict structural parse of the archived `depends_on` (failure ⇒ `DEPENDENCY_UNRESOLVED` naming the structural defect — DR-R3F01 verbatim clause unchanged)",
+    )
+    e = _assert_failclosed_refusal(
+        captured, event="non-list depends_on restore (structural-defect seed; "
+                         "DR-R3F01 fail-closed net vs local silent-drop)",
+        shape="non-list", extra_context=ctx)
+    _assert_names_structural_defect(e, "non-list",
+                                    event="non-list structural-defect refusal")
 
-    # Acceptance: zero writes incl. archive preserved — generic sweep first…
+    # Zero-write sweep + named sub-assertions per the acceptance wording.
     _assert_zero_write_store(before, service, kind,
-                             event="refused unparseable-archive restore "
-                                   "(non-list form)")
-    # …then the named sub-assertions per the acceptance wording.
+                             event="refused non-list depends_on restore")
     assert _archive_fingerprint(service, kind, scope, key) == archive_before, (
-        "the seeded archive must stay intact and unconsumed on refusal "
-        "(dep-validation §7: no archive removal; T041 验收: zero writes incl. "
-        "archive preserved)")
-    assert _recorded_digest_now(service, kind, scope, key) is None, (
-        "the refusal must not annotate the record into a digest-bearing shape — "
-        "the legacy no-digest form survives byte-intact (§5 step 4: missing "
-        "digest branches A6 proceed-with-warning and never refuses nor repairs)")
+        "the seeded archive must stay intact and unconsumed on refusal — task 验收: "
+        "zero writes incl. archive preserved; §7: no archive removal")
     assert service.backend.get_skill(scope, "e-skill") is None, (
-        "a refused restore must not install the structurally-broken depends_on "
-        "payload as an active skill (no active file written; DR-R3F01: fail "
-        "closed rather than dropping or ignoring the declarations)")
+        "a refused restore must not install the structurally-broken-depends_on "
+        "payload as an active skill — dropping or ignoring the declarations is "
+        "exactly what DR-R3F01 forbids")
     _assert_still_pending(service, pid)
 
 
-# --- 2. Form B: non-str entry -----------------------------------------------------
+# --- 2. non-str entry shape -------------------------------------------------------
 
-def test_non_string_entry_refused_naming_defect(backend):
-    """T041 body clause in its second enumerated form — STRUCTURALLY BROKEN as a
-    NON-STR ENTRY (``depends_on: [7]``; list-shaped, so the fault sits strictly
-    deeper in ``parse_depends_on_value`` than form A: the L159–161 raise branch at
-    HEAD), WITH NO recorded digest, single-fault per decision 2. Same DR-R3F01
-    fail-closed demand and same local-evaporate/sqlite-raw-copy HEAD split as
-    form A; the entry-level anchor in leg P's vocabulary is what distinguishes a
-    faithful naming of THIS branch from a list-shape misdescription."""
+def test_non_string_entry_depends_on_failclosed_naming_structural_defect(backend):
+    """tasks.md T041 body clause, non-str-entry leg: a legacy-style archive whose depends_on field is STRUCTURALLY BROKEN (list containing a non-string entry here) WITH NO recorded digest ⇒ apply fails closed with DEPENDENCY_UNRESOLVED NAMING THE STRUCTURAL DEFECT. DR-R3F01 verbatim (constant above): "If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well." Single-fault isolation (decisions 1/2): structurally a LIST, so step-6 existence resolution never comes into play — the parse itself must fail at the entry-type branch."""
     config, service, kind = backend
     scope = "global"
-    key, _stored = _seed_unparseable_archive(service, kind, scope, "e-skill",
-                                             FORM_NON_STR_ENTRY)
+    key = _seed_unparseable_archive(
+        service, kind, scope, "e-skill",
+        defect_line=DEFECT_NON_STR_ENTRY_LINE,
+        expected_raw=DEFECT_NON_STR_ENTRY_EXPECTED_RAW,
+        token="1337")
 
     pid = _propose_restore(service, scope, "e-skill")
     _assert_still_pending(service, pid)
     archive_before = _archive_fingerprint(service, kind, scope, key)
     before = _store_snapshot(service, kind)
 
-    e = _assert_dep_refusal(
-        _capture_apply_checked(service, pid),
-        event="unparseable-archive restore (non-str-entry form; §5 step 5 seam)",
-        extra_context=_REFUSAL_CTX)
-    _assert_defect_naming(e, FORM_NON_STR_ENTRY,
-                          event="non-str-entry structural-defect refusal")
+    captured = _capture_apply_checked(service, pid)
+    ctx = (
+        "tasks.md T041 body: a legacy-style archive whose `depends_on` field is STRUCTURALLY BROKEN — e.g. non-list value, non-str entry, or invalid-slug entry (exactly the `parse_depends_on_value` raise conditions, skill.py L144–167) — WITH NO recorded digest ⇒ apply fails closed with `DEPENDENCY_UNRESOLVED` NAMING THE STRUCTURAL DEFECT",
+        "dep-validation §5 step 5: strict structural parse of the archived `depends_on` (failure ⇒ `DEPENDENCY_UNRESOLVED` naming the structural defect — DR-R3F01 verbatim clause unchanged)",
+    )
+    e = _assert_failclosed_refusal(
+        captured, event="non-str-entry depends_on restore (structural-defect "
+                        "seed; entry-type raise branch of parse_depends_on_value)",
+        shape="non-str-entry", extra_context=ctx)
+    _assert_names_structural_defect(e, "non-str-entry",
+                                    event="non-str-entry structural-defect refusal")
 
     _assert_zero_write_store(before, service, kind,
-                             event="refused unparseable-archive restore "
-                                   "(non-str-entry form)")
+                             event="refused non-str-entry depends_on restore")
     assert _archive_fingerprint(service, kind, scope, key) == archive_before, (
-        "the seeded archive must stay intact and unconsumed on refusal "
-        "(dep-validation §7: no archive removal; T041 验收: zero writes incl. "
-        "archive preserved)")
-    assert _recorded_digest_now(service, kind, scope, key) is None, (
-        "the refusal must not annotate the record into a digest-bearing shape — "
-        "the legacy no-digest form survives byte-intact (§5 step 4: missing "
-        "digest branches A6 proceed-with-warning and never refuses nor repairs)")
+        "the seeded archive must stay intact and unconsumed on refusal — task 验收: "
+        "zero writes incl. archive preserved; §7: no archive removal")
     assert service.backend.get_skill(scope, "e-skill") is None, (
-        "a refused restore must not install the structurally-broken depends_on "
-        "payload as an active skill (no active file written; DR-R3F01: fail "
-        "closed rather than dropping or ignoring the declarations)")
+        "a refused restore must not install the structurally-broken-depends_on "
+        "payload as an active skill — dropping or ignoring the declarations is "
+        "exactly what DR-R3F01 forbids")
     _assert_still_pending(service, pid)
 
 
-# --- 3. Form C: invalid-slug entry ------------------------------------------------
+# --- 3. invalid-slug entry shape ---------------------------------------------------
 
-def test_invalid_slug_entry_refused_naming_defect(backend):
-    """T041 body clause in its third enumerated form — STRUCTURALLY BROKEN as an
-    INVALID-SLUG ENTRY (``depends_on: [BAD_SLUG_X]``; strings throughout, SLUG_RE
-    rejects the entry — the L162–164 raise branch at HEAD), WITH NO recorded
-    digest. This is the form where "(not an id)" carries the most teeth: the
-    seeded string LOOKS nameable as a token, so leg P must require its
-    slug-validity-defect framing and leg N forbids existence phrasing over it —
-    a step-6-style `does not exist` / `not found` reading of BAD_SLUG_X is exactly
-    the misreading T041's acceptance line rules out (the entry never parses into
-    an id, so there is nothing to resolve)."""
+def test_invalid_slug_entry_depends_on_failclosed_naming_structural_defect(backend):
+    """tasks.md T041 body clause, invalid-slug leg: a legacy-style archive whose depends_on field is STRUCTURALLY BROKEN (a string entry failing SLUG_RE here) WITH NO recorded digest ⇒ apply fails closed with DEPENDENCY_UNRESOLVED NAMING THE STRUCTURAL DEFECT. DR-R3F01 verbatim (constant above): "If an archived version's `depends_on` field fails to parse at apply time, the apply MUST fail closed with the same dependency-family error rather than dropping or ignoring the declarations — the identical-semantics rule of FR-001/FR-002 applies to restore ingestion as well." Decision 3 teeth: the seeded entry value 'bad_id' is vocabulary-free, so an implementation naming it as an unresolvable ID instead of the defect class fails the naming gate."""
     config, service, kind = backend
     scope = "global"
-    key, _stored = _seed_unparseable_archive(service, kind, scope, "e-skill",
-                                             FORM_INVALID_SLUG)
+    key = _seed_unparseable_archive(
+        service, kind, scope, "e-skill",
+        defect_line=DEFECT_INVALID_SLUG_LINE,
+        expected_raw=DEFECT_INVALID_SLUG_EXPECTED_RAW,
+        token="bad_id")
 
     pid = _propose_restore(service, scope, "e-skill")
     _assert_still_pending(service, pid)
     archive_before = _archive_fingerprint(service, kind, scope, key)
     before = _store_snapshot(service, kind)
 
-    e = _assert_dep_refusal(
-        _capture_apply_checked(service, pid),
-        event="unparseable-archive restore (invalid-slug form; §5 step 5 seam)",
-        extra_context=_REFUSAL_CTX)
-    _assert_defect_naming(e, FORM_INVALID_SLUG,
-                          event="invalid-slug structural-defect refusal")
+    captured = _capture_apply_checked(service, pid)
+    ctx = (
+        "tasks.md T041 验收: refusal names the structural defect (not an id); zero writes incl. archive preserved; both backends identical behavior.",
+        "dep-validation §5 step 5: strict structural parse of the archived `depends_on` (failure ⇒ `DEPENDENCY_UNRESOLVED` naming the structural defect — DR-R3F01 verbatim clause unchanged)",
+        "spec FR-013 A6-interaction sentence: it is independent of digest presence — a legacy archive without a recorded content digest still takes A6's proceed-with-warning path for byte verification, but this dependency check runs regardless, so A6 never exempts an unresolvable declared dependency",
+    )
+    e = _assert_failclosed_refusal(
+        captured, event="invalid-slug depends_on restore (structural-defect seed; "
+                        "SLUG_RE violation branch of parse_depends_on_value)",
+        shape="invalid-slug", extra_context=ctx)
+    _assert_names_structural_defect(e, "invalid-slug",
+                                    event="invalid-slug structural-defect refusal")
 
     _assert_zero_write_store(before, service, kind,
-                             event="refused unparseable-archive restore "
-                                   "(invalid-slug form)")
+                             event="refused invalid-slug depends_on restore")
     assert _archive_fingerprint(service, kind, scope, key) == archive_before, (
-        "the seeded archive must stay intact and unconsumed on refusal "
-        "(dep-validation §7: no archive removal; T041 验收: zero writes incl. "
-        "archive preserved)")
-    assert _recorded_digest_now(service, kind, scope, key) is None, (
-        "the refusal must not annotate the record into a digest-bearing shape — "
-        "the legacy no-digest form survives byte-intact (§5 step 4: missing "
-        "digest branches A6 proceed-with-warning and never refuses nor repairs)")
+        "the seeded archive must stay intact and unconsumed on refusal — task 验收: "
+        "zero writes incl. archive preserved; §7: no archive removal")
     assert service.backend.get_skill(scope, "e-skill") is None, (
-        "a refused restore must not install the structurally-broken depends_on "
-        "payload as an active skill (no active file written; DR-R3F01: fail "
-        "closed rather than dropping or ignoring the declarations)")
+        "a refused restore must not install the structurally-broken-depends_on "
+        "payload as an active skill — dropping or ignoring the declarations is "
+        "exactly what DR-R3F01 forbids")
     _assert_still_pending(service, pid)
