@@ -2,7 +2,7 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ T054 ✅（faf417e，verifier GREEN）→ r064＝T055 dispatch 中**——进度 **54/62**。US7 checkpoint b397cfa；US8 leg1＝SC-009 矩阵 seeds（unit 26 ids＋wire 23 ids；reds ×43 归因 →T055 ×40／→T056 ×3，逐条消息带指向）。**gate 基线＝597P/43F/7S @ faf417e（collected 647）**——43F 全为 designed reds、machine-diff 零第三方。后续：T055（interim 预测 637P/3F/7S）→ T056（US8 checkpoint 目标 640P/0F/7S）→ polish（T057–T062）→ boxer-accept。
+- current_stage: **▶ T055 ✅（5d07ada，verifier GREEN）→ r066＝T056 dispatch 中**——进度 **55/62**。US8 legs：T054 faf417e（矩阵 seeds ×43 reds）→ T055 5d07ada（boundary validation，flips ×40 machine-diffed）。**gate 基线＝637P/3F/7S @ 5d07ada（collected 647）**——残红 ×3 ≡ T056 forced-fault legs（unit×2＋wire×1，失败消息自标 flip target）。后续：T056 ⇒ **US8 checkpoint 目标 640P/0F/7S** → polish（T057–T062）→ boxer-accept。
 - **Follow-up batch carry-overs 新增**：⑦`docs/project-intro.html:610` 残留「端点 `0.0.0.0:9527`」旧声称（T053 routed，超边界未动）；⑧`make run` HOST-forwarding 有意不做（空值陷阱，record+注释已给 workaround——采纳现状即可）。
 - **Skill v10**：用户中途 reword 规则 9（「通俗易懂大白话」，e00bd8d）——纯文风修订，编排行为零变化；本报告口径已按新版执行。
 - **Skill v11＝規則 12 完成判定契約（2026-12-27 reload）**：(a) 證據契約——報告附命令原文＋關鍵輸出行＋行號錨點，RED-first 必附改動前失敗證據；(b) orchestrator 逐任務機械核驗（grep/md5），不合格重派 round+1；(c) **批次級獨立復跑**——implement 每批 commit 前 dispatch verifier subagent 實跑全部相關測試，綠了才寫 status=ok＋落 commit，紅了不 commit 帶 findings 重派；「自報完成但復驗失敗」按批次向 triage 登録指紋、第三次三振。
