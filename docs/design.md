@@ -165,7 +165,7 @@ updated: 2026-11-23
 - `content` 在 propose 時物化（rollback 也拷入目標版本內容）；`delete` 無 content（diff 為全文刪除）。
 - `move`：內容不變，記錄 `target_scope`，不产生版本號。
 - 同一 skill 允许多個 pending proposal 並存；apply 一個後其餘自動轉 `invalidated`（apply 回應中列出）。
-- **過期與清償（review 定案 B5）**：`expired` 為 **lazy 態**——`list_proposals` / `apply` / `propose` 時比對 `now > expires` 判定（無 daemon）；已過期提案在被讀到時視同 `expired`。終態（applied / discarded / invalidated / 已過期）提案可被 **GC**：保留最近 N 天（`MCP_SKILLS_PROPOSAL_KEEP_DAYS`，默認 14）供抽查，超過者移除並寫 `op=prune` audit；local 模式 `proposals/` 由此避免無限累積。
+- **過期與清償（review 定案 B5）**：`expired` 為 **lazy 態**——`list_proposals` / `apply` / `propose` 時比對 `now > expires` 判定（無 daemon）；已過期提案在被讀到時視同 `expired`。終態（applied / discarded / invalidated / 已過期）提案的保留天數由 `MCP_SKILLS_PROPOSAL_KEEP_DAYS` knob 調控：默認 `0` = **不限**（全部留存供抽查），僅當操作員顯式設置正值時才按年齡 cutoff 移除並寫 `op=prune` audit；local 模式 `proposals/` 由此在正值模式下避免無限累積。C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
 
 ### 3.6 `audit.jsonl`（append-only）
 
@@ -456,9 +456,18 @@ initialize 返回的 `instructions` 文案初稿（實現時可潤色，決策�
 
 - HTTP 模式 = 中心部署：一個容器實例服務多台機器 / 多 agent，存儲後端用 `sqlite`（§3.8）。
 - 可選認證：`MCP_SKILLS_HTTP_TOKEN` 設置後，`/sse` 與 `/mcp`（含 `/messages/`）要求 `Authorization: Bearer <token>`；**`GET /health` 免認證**（供容器 HEALTHCHECK）；stdio 不受影響（review 定案 D5）。
-- 實現（M5 定案，見 §11 E1）：SDK 的 `sse_app()` / `streamable_http_app()` 是兩個獨立 Starlette app，Starlette 不支援同路徑雙掛（先匹配者勝、內層 404 終止），故用單一**路徑分發 ASGI app**（`web.py`，不用 FastAPI）：`/health`（JSON，免認證）→ `/sse` + `/messages/` → SDK SSE app → `/mcp` → SDK Streamable HTTP app → 其餘 404。uvicorn 服務，端口 `MCP_SKILLS_HTTP_PORT`（默認 9527，可配置），綁定 `0.0.0.0`（容器端口映射；本地部署用容器映射到 `127.0.0.1` 或反代收斂）。
+- 實現（M5 定案，見 §11 E1）：SDK 的 `sse_app()` / `streamable_http_app()` 是兩個獨立 Starlette app，Starlette 不支援同路徑雙掛（先匹配者勝、內層 404 終止），故用單一**路徑分發 ASGI app**（`web.py`，不用 FastAPI）：`/health`（JSON，免認證）→ `/sse` + `/messages/` → SDK SSE app → `/mcp` → SDK Streamable HTTP app → 其餘 404。uvicorn 服務，端口 `MCP_SKILLS_HTTP_PORT`（默認 9527，可配置），默認僅綁 **loopback**（`127.0.0.1` + `::1`，dual-stack where available），對外暴露須顯式設置 `MCP_SKILLS_HTTP_HOST`（§4.6 升級須知與治理限制）。
 - 子 app lifespan：`StreamableHTTPSessionManager` 在自己的 Starlette lifespan 內啟動 task group，分發層必須**把 ASGI server 的 lifespan 顯式轉發給兩個子 app**，uvicorn 以 `lifespan="on"` 運行（`auto` 模式會靜默吞掉握手異常，誤判為「不支援 lifespan」）。
 - transport security：SDK 對 `host=127.0.0.1` 默認自動啟用 DNS rebinding protection（僅放行 localhost Host），中心部署由非 localhost 客戶端接入、認證由 Bearer token 負責，故顯式傳 `TransportSecuritySettings(enable_dns_rebinding_protection=False)`。
+
+### 4.6 HTTP 綁定默認、升級須知與治理限制（003 hardening：FR-019 / FR-020）
+
+- **Loopback-only 默認綁定（FR-019 / A7）**：`run_http` 未顯式指定 host 時僅綁回環地址——`127.0.0.1` **與** `::1`（dual-stack where available；平台無可用 IPv6 loopback 時跳過該 listener、寫明提示後僅以 v4 繼續，絕不靜默）。非回環客戶端預設不可達。認證語義凍結：bearer-token 行為、fail-closed gate、免認證 `GET /health`（容器 HEALTHCHECK 依賴）全部不變。
+- **`MCP_SKILLS_HTTP_HOST`＝本批次唯一 bind override**：未設置 ⇒ loopback 默認；設置為單一有效 IPv4/IPv6 位址（任一家族皆可）⇒ **僅**綁定該地址——操作員的明確決策，意即下方治理限制 (a)(b) 全部適用；無效值或無法綁定的值 ⇒ 啟動失敗並報錯（no silent fallback，不留任何 listener）。
+- **升級須知（FR-019 upgrade note）**：先前曾對外暴露的部署——含以端口映射運行的容器中心模式（`podman run -p 9527:9527 …`）與 `make run`——本變更後必須**顯式設置 `MCP_SKILLS_HTTP_HOST`**（例如 `=0.0.0.0`），否則容器內 server 僅綁 loopback、映射端口無服務可達。容器內 HEALTHCHECK poll `http://127.0.0.1:9527/health`，loopback-only 默認**不影響**它（Dockerfile 無需改動）。
+- **治理限制（FR-020——本批次以文書誠實揭露、不做 server 端強制；per-proposal apply tokens 不在本批次範圍）**：
+  - **(a) apply 前的用戶同意屬 client-side convention**：client tool approval 的強制性完全在 client 端配置（§5.1）；HTTP 中心模式下所有呼叫端共用同一 token，server 端無法驗證任何呼叫在 apply 前是否真的經過用戶確認——審計鏈（含 reason / session 欄位）是用戶可隨時抽查的軌跡，不是同意證明。
+  - **(b) 共用 bearer token 無法提供逐用戶歸因**（no per-client attribution）：server 無法區分是哪個呼叫端發起請求，request 也無法被歸屬到特定 client；因此審計記錄（`audit.jsonl`）的 `session` / `reason` 欄位均由呼叫端自行填寫（caller-self-reported）——屬聲明、非 server 驗證過的身分，審查時應以「附帶 caveats 的證據」讀之。
 
 ---
 
@@ -490,7 +499,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
 規則要點：
 
 - 同一 skill 同時只允許一個提案被 apply；apply 成功時同 skill 其餘 pending → `invalidated`，並在返回中列出（agent 需知會用戶）。
-- 「展示 diff 給用戶」是**流程約束**：靠 instructions + apply 的 description + 審計鏈（proposal 永久保存 reason / diff，用戶可抽查）；MCP 協議層不強制。硬攔截由 client tool approval 提供（§5.1）。
+- 「展示 diff 給用戶」是**流程約束**：靠 instructions + apply 的 description + 審計鏈（proposal reason / diff 全量入審計；保留天數由 retention knobs 調控——默認不限，正值屬操作員明確決策），用戶可隨時抽查；MCP 協議層不強制。硬攔截由 client tool approval 提供（§5.1）。
 - 用戶提出修改時，agent 修改內容後**重新 propose**（舊提案 discard），避免「同意 A、應用 B」的漂移。
 
 ### 5.1 同意強制：client tool approval（決策 1）
@@ -500,6 +509,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
   - Qwen Code：將 `mcp__skills__apply_skill_change` 設為需批准（skills 的其餘 tool 可常規放行）。
   - Claude Code：`permissions` 中對 `mcp__skills__apply_skill_change` 設 default ask。
 - MCP 協議沒有「敏感 tool」標記，強制性完全在 client 配置；README 必須醒目列出此要求。
+- **治理限制（FR-020 (a)）**：上述同意強制完全依賴 client 配置——用戶同意屬 client-side convention，server 端無法驗證 apply 前是否真的經過用戶確認；HTTP 中心模式所有呼叫端共用同一 token 時尤其如此。完整敘述與關聯條款見 §4.6。
 
 ---
 
@@ -525,6 +535,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
   - sqlite 後端以 **每 request 一筆連線 + `busy_timeout` + WAL（多讀單寫）** 保證原子性；寫路徑由 DB 單寫者串行。
   - propose / apply 全程持鎖 / 持事務完成 讀-校驗-寫。
 - **信任鏈**：skill 內容會進入 agent context；信任錨點是「用戶在 apply 時已審查 diff」。來源於第三方的內容（如網上教程）經此流程由用戶把關。
+- **依賴驗證與刪除保護（003 hardening，fail-closed）**：propose 階段存在性校驗（未解析 id ⇒ `VALIDATION_ERROR` 列名拒絕、零存儲）；apply 階段在序列化邊界內重算（缺 id ⇒ `DEPENDENCY_UNRESOLVED`、零寫入）。刪除保護的dependent扫描 **fail-closed**：scope 內無法嚴格解析的Stored skill（frontmatter 破損或 `depends_on` 結構性損壞——注意 `split_markdown` 對破損 YAML 靜默降級為 `fm={}`，故探測不可只靠例外）視同「可能依賴」，普通與 force 路徑一律以 `DEPENDENCY_REQUIRED` 列名拒絕，絕不在被低估的集合上繼續。此為運維需知的 fail-closed 義務（非豁免）。舊版懸空依賴邊保留有效：preservation update 附帶非阻塞 warning 列名每個未解析 id；修復面向機器可讀表面 = `search_skills` 回應欄位 `unresolved_legacy_dependencies`——該表面只列**可提取的已声明 id**；解析失敗的 skill 由刪除側拒絕列名、永不在此出現（表面 ≠ 偵測邊界）。
 - **審計**：apply / discard / archive / prune 全量記錄 `audit.jsonl`（含 proposal id、reason、session）。
 
 ---
@@ -540,13 +551,17 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
 | `MCP_SKILLS_PROJECT_SLUG` | 未設置（sqlite 模式 project scope 禁用） | sqlite 模式：project 標識（slug，非路徑） |
 | `MCP_SKILLS_HISTORY_LIMIT` | `10` | 每個 skill 保留版本數 |
 | `MCP_SKILLS_PROPOSAL_TTL_HOURS` | `24` | 提案過期時間 |
-| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `14` | 終態提案保留天數（GC，§3.5 / review B5） |
+| `MCP_SKILLS_PROPOSAL_KEEP_DAYS` | `0` | 終態提案保留天數（GC knob-controlled；`0` = 不限，正值才按年齡清除，§3.5 / review B5） |
+| `MCP_SKILLS_AUDIT_KEEP_DAYS` | `0` | 審計記錄保留天數（GC knob-controlled；`0` = 不限，正值才按年齡清除） |
 | `MCP_SKILLS_RUNS_LIMIT` | `200` | 每個 skill 保留執行記錄數 |
 | `MCP_SKILLS_MAX_SKILLS_PER_SCOPE` | `50` | 每 scope active skill 上限（`0` = 不限，§3.10） |
 | `MCP_SKILLS_STALE_DAYS` | `90` | stale 信號閾值（`last_run` 距今天數，§3.10） |
 | `MCP_SKILLS_ARCHIVE_KEEP_DAYS` | `180` | 歸檔快照保留天數（GC，`0` = 不限，§3.10） |
 | `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP 模式監聽端口（可定義） |
+| `MCP_SKILLS_HTTP_HOST` | 未設置（= loopback-only 默認） | HTTP 綁定地址：未設置 ⇒ 僅綁 `127.0.0.1` + `::1`；設置為單一有效位址（任一家族）⇒ 僅綁該地址（操作員明確決策，§4.6 治理限制全部適用）；無效值 ⇒ 啟動失敗報錯（no silent fallback）。先前曾對外暴露的部署（含容器端口映射 / `make run`）升級後須顯式設置此項——§4.6 升級須知 |
 | `MCP_SKILLS_HTTP_TOKEN` | 未設置（不認證） | 設置後 `/sse` 與 `/mcp` 要求 Bearer token |
+
+Retention knobs default to unlimited (`0`) and are knob-controlled. Positive-retention deviation declaration (contracts/error-and-config-contracts.md §4 item 2 / proposal-lifecycle-contracts.md §5 — ships with this knob documentation): setting a positive retention value knowingly deviates from Constitution Principle II's permanent-retention guarantee and constitutes an explicit operator decision; the constitution text itself is not amended, defaults align code to it, and positive values retain the established age-cutoff GC semantics unchanged. C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
 
 客戶端配置示例：
 
@@ -660,6 +675,7 @@ CMD ["python3", "-m", "mcp_skills", "http"]
 - **`--format docker` 必要**：podman 默認 OCI format 會靜默丟棄 `HEALTHCHECK`（本 host podman 6.2.0 實測仍丟棄；2026-11-23 M6 驗收發現）。
 - **本 host 網路可達**：PyPI 可達（`vendor/wheels` 自公有 PyPI 下載）；Docker Hub 经 **podman registry mirror** 可達（`mirror.ccs.tencentyun.com`，設於 `/etc/containers/registries.conf.d/docker-mirrors.conf`，由 `/etc/docker/daemon.json` 遷移而來）——`podman pull python:3.12-slim` 等均可成功；`docker` daemon 亦配置同批次 mirror。本地 podman store 已有 `python:3.11-slim` / `3.12-slim` / `3.14.10-slim`。
 - 鏡像默認 HTTP 中心模式（`/sse` + `/mcp` + `/health`）；stdio 用法：`podman run --rm -i --entrypoint python3 mcp-skills -m mcp_skills stdio`。
+- **綁定與可達性（003/FR-019）**：鏡像內 server 默認僅綁 loopback——`podman run -p 9527:9527 …` 要使映射端口到達服務，容器內須顯式 `-e MCP_SKILLS_HTTP_HOST=0.0.0.0`（升級須知見 §4.6）。**HEALTHCHECK 不受影響**：其 poll 的是容器內 `http://127.0.0.1:9527/health`，loopback-only 默認綁定正好覆蓋該地址——Dockerfile 因此無需改動。
 - `/data` 掛持久卷：SQLite 中心存儲落盤；備份須 **`PRAGMA wal_checkpoint(TRUNCATE)` 後拷貝 `skills.db`**，或連 `-wal`/`-shm` 三檔一起拷（WAL 模式下單拷 `.db` 會漏未 checkpoint 資料，review 定案 C4）。
 - 非 root 運行；不內置任何初始 skill（決策 5）。
 
@@ -697,10 +713,11 @@ podman run -d --name skills \
   -p 9527:9527 \
   -v skills-data:/data \
   -e MCP_SKILLS_HTTP_TOKEN=*** \
+  -e MCP_SKILLS_HTTP_HOST=0.0.0.0 \
   mcp-skills
 ```
 
-client 按 §8 的 HTTP 配置接入 `http://<host>:9527/mcp`。
+`-e MCP_SKILLS_HTTP_HOST=0.0.0.0` 是 FR-019 後讓 `-p` 映射端口可達服務的必要顯式設置（默認僅綁容器內 loopback，§4.6）——不加則容器健康檢查通過、但宿主/外部客戶端連不上。client 按 §8 的 HTTP 配置接入 `http://<host>:9527/mcp`。
 
 ---
 
@@ -739,7 +756,7 @@ client 按 §8 的 HTTP 配置接入 `http://<host>:9527/mcp`。
 | B2 | apply create/move/restore 目標已存在 → `PROPOSAL_STALE` | §4.3 |
 | B3 | rollback 目標被 prune → `VERSION_NOT_FOUND` | §4.3 |
 | B4 | move 改寫 frontmatter scope、URI 改變；同名衝突 → `PROPOSAL_STALE` | §4.3 |
-| B5 | `expired` 為 lazy 態；終態提案 GC（`MCP_SKILLS_PROPOSAL_KEEP_DAYS` 默認 14，寫 `op=prune`） | §3.5 / §8 |
+| B5 | `expired` 為 lazy 態；終態提案 GC retention knob-controlled（`MCP_SKILLS_PROPOSAL_KEEP_DAYS` 默認 `0` = 不限，正值才按年齡清除並寫 `op=prune`） | §3.5 / §8 |
 | B6 | 每個 tool 回單一 `TextContent`（JSON），失敗另設 `isError=true` | §4.3 |
 | B7 | audit 加 `action` 欄位；移除 `archive` op（delete = `op=apply, action=delete`） | §3.6 / §3.8 |
 | C1 | pin `mcp` SDK 版本；M5 前 spike 驗證 SSE + Streamable HTTP 共掛 | §9 |
@@ -752,7 +769,7 @@ client 按 §8 的 HTTP 配置接入 `http://<host>:9527/mcp`。
 
 | # | 決定 | 落地章節 |
 |---|---|---|
-| E1 | 不雙掛 Starlette 同路徑（`Router` 首次 FULL match 即返回，第二 app 不可達）；用單一 ASGI 路徑分發層（`web.py`）；server lifespan 顯式轉發兩子 app + uvicorn `lifespan="on"`；DNS rebinding protection 顯式關閉；bind `0.0.0.0` | §4.5 |
+| E1 | 不雙掛 Starlette 同路徑（`Router` 首次 FULL match 即返回，第二 app 不可達）；用單一 ASGI 路徑分發層（`web.py`）；server lifespan 顯式轉發兩子 app + uvicorn `lifespan="on"`；DNS rebinding protection 顯式關閉；bind 原為 `0.0.0.0`——**003/FR-019 修訂**：默認僅綁 loopback（`127.0.0.1` + `::1`），對外暴露須顯式 `MCP_SKILLS_HTTP_HOST`（§4.5 / §4.6） | §4.5 / §4.6 |
 | E2 | SQLite 事務連線改為 **per-thread**（`threading.local`）：SDK 把 sync handler 派到 worker thread、async handler 跑在 event loop thread，原 instance 級 txn slot 會跨線程借出連線 → `sqlite3.ProgrammingError`（M5 e2e 雙端點並發時發現，A3 的「每 request 連線」在寫入臨界區內的精化） | §3.8 / §7 |
 | E3 | async tool 將阻塞 `service.*` 調用 offload 到 worker thread（`asyncio.to_thread`）：event loop 為所有 session 共用（SSE 心跳等），寫入期間不得阻塞 | §4.5 |
 

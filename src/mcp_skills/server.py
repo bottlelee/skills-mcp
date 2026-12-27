@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,12 @@ from .store import make_backend
 
 HERE = Path(__file__).parent
 TEMPLATE_PATH = HERE.parent / "templates" / "skill.md"
+
+# FR-022/D-09 (§2.2 containment): diagnostics for unexpected internal failures go to
+# this log stream ONLY — never into any caller-visible field, and (Constitution III)
+# never into the append-only jsonl ledgers either. Default propagation reaches the
+# application's root logging configuration; nothing in this package disables it.
+_LOGGER = logging.getLogger(__name__)
 
 INSTRUCTIONS = """本服務是 agent 的可復用技能（SOP）庫，分兩個 scope：`global`（跨專案通用）與 `project`（僅當前專案）。
 
@@ -77,17 +84,118 @@ def _md_cell(value) -> str:
 
 
 def _wrap(fn):
-    """Wrap a service fn so ServiceError -> JSON + isError, else JSON + ok."""
+    """Wrap a service fn so ServiceError -> JSON + isError, else JSON + ok.
+
+    FR-022/D-09 (§2.2 containment): the BLANKET branch (unexpected exceptions only)
+    keeps diagnostics server-side — full traceback via :meth:`logging.Logger.exception`
+    on this module's logger — and returns a genericized envelope carrying at most the
+    exception-type token plus fixed suppressed-details wording (code string stays
+    ``INTERNAL_ERROR``, A8). Typed paths are untouched: ServiceError subclasses map
+    through :func:`_fail` with their own codes/wordings exactly as before, and T055's
+    boundary refusals ride the same typed helper — containment applies ONLY where an
+    unexpected exception would otherwise escape to callers.
+    """
     def wrapper(*args, **kwargs):
         try:
             return _ok(fn(*args, **kwargs))
         except ServiceError as e:
             return _fail(e.code, e.message)
-        except Exception as e:  # noqa: BLE001
-            return _fail("INTERNAL_ERROR", f"{type(e).__name__}: {e}")
+        except Exception as e:  # noqa: BLE001 — FR-022/D-09 blanket containment below
+            _LOGGER.exception("unhandled internal error in tool %r",
+                              getattr(fn, "__name__", "?"))
+            return _fail(
+                "INTERNAL_ERROR",
+                f"{type(e).__name__} (internal details suppressed; see server logs)",
+            )
     wrapper.__name__ = getattr(fn, "__name__", "tool")
     wrapper.__doc__ = getattr(fn, "__doc__", None)
     return wrapper
+
+
+# FR-021/D-10 (contracts/error-and-config-contracts.md §2.1): wire-level "argument
+# omitted" marker for tool parameters declared required via the ``...`` sentinel in
+# ``param_spec``. FastMCP's pydantic argument model fills a default for every
+# omitted field before the wrapper runs, so an omission would otherwise arrive
+# indistinguishable from an explicit null — yet §2.1 pins two distinct wordings.
+# This unique NUL-bearing string stands in for "not provided" through the SDK's
+# validate/fill pipeline: it is JSON-serializable (safe inside the advertised
+# inputSchema ``default``), can never be produced by a legitimate client argument,
+# and — decisively — never reaches service logic: :func:`_boundary_refusal` below
+# refuses on it exactly as it refuses on a truly absent key. A caller that
+# deliberately transmits this exact NUL string is misclassified as "omitted"
+# (still a §2.1-family refusal; zero state impact) — accepted, documented edge.
+_OMITTED_ARG = "\x00mcp-skills:required-param-omitted\x00"
+
+
+def _boundary_refusal(kwargs: dict[str, Any], defaults: dict) -> CallToolResult | None:
+    """FR-021/D-10 §2.1 envelope for the first sentinel-declared param missing/null.
+
+    ``defaults`` is a tool's ``param_spec`` default mapping; every parameter whose
+    declared default is the ``...`` sentinel is boundary-enforced here, BEFORE any
+    service logic runs (FR-021: sentinels never reach propose/apply):
+
+    * arrived MISSING — key absent (unit-level direct call) or still carrying
+      :data:`_OMITTED_ARG` (wire-level default-fill of an omitted field) ⇒
+      ``"required parameter '<name>' was not provided"``;
+    * arrived as explicit JSON null ⇒ ``"parameter '<name>' must not be null"``.
+
+    Returns the ``VALIDATION_ERROR`` :func:`_fail` envelope, or ``None`` when every
+    boundary constraint holds (the caller then proceeds into service logic). Both
+    cases share one code class per §2.1; wording is contract-verbatim and names the
+    exact offending parameter; iteration order = param_spec declaration order.
+    """
+    for k, default in defaults.items():
+        if default is not ...:  # only `...`-declared params are boundary-enforced
+            continue
+        value = kwargs.get(k)
+        if k not in kwargs or value == _OMITTED_ARG:
+            return _fail("VALIDATION_ERROR",
+                         f"required parameter '{k}' was not provided")
+        if value is None:
+            return _fail("VALIDATION_ERROR",
+                         f"parameter '{k}' must not be null")
+    return None
+
+
+def _tool_signature(param_spec: dict, *, with_context: bool = False) -> inspect.Signature:
+    """Build a dynamic tool wrapper's FastMCP-visible signature from ``param_spec``.
+
+    ``param_spec`` is the single source of truth for the boundary (the frozen T054
+    matrix derives its required-param set from exactly these specs), so both
+    registration families pin signatures built here instead of deriving the sync
+    family's from the service method — whose own declarations can disagree with
+    ``param_spec`` (at base HEAD e.g. ``propose``'s ``reason: str | None = None``
+    vs spec ``(str, ...)``; unifying removes that leak path at its root).
+
+    FR-021/D-10 wire relaxation (disclosed mechanism): a parameter declared
+    required via the ``...`` sentinel is pinned as an OPTIONAL pydantic field —
+    annotation widened to ``T | None``, default replaced by :data:`_OMITTED_ARG` —
+    so missing / explicit-null arguments pass through the SDK's argument model and
+    reach :func:`_boundary_refusal` at the wrapper (which returns the §2.1
+    VALIDATION_ERROR) instead of being intercepted first by pydantic with raw
+    "…validation error…Field required" text. Supplied values still validate against
+    their declared type; optional parameters keep their declared annotations and
+    defaults verbatim, so fully-valid calls arrive byte-identically at the service
+    boundary as before T055. The advertised inputSchema therefore marks sentinel
+    params non-required with a marker default — the schema relaxation T054's
+    drift-guard adjudication anticipated ("T055 will necessarily relax the wire
+    schema for nulls to pass through"). No frozen surface pins tool-schema
+    required-ness/types (verified: only tool NAMES are asserted over the wire).
+    """
+    sig_params = []
+    if with_context:
+        sig_params.append(inspect.Parameter(
+            "context", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=Context))
+    for k, (t, default) in param_spec.items():
+        if default is ...:
+            sig_params.append(inspect.Parameter(
+                k, inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                annotation=t | None, default=_OMITTED_ARG))
+        else:
+            sig_params.append(inspect.Parameter(
+                k, inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                annotation=t, default=default))
+    return inspect.Signature(sig_params)
 
 
 def _register_tool(server: FastMCP, name: str, fn, description: str,
@@ -96,25 +204,33 @@ def _register_tool(server: FastMCP, name: str, fn, description: str,
 
     ``param_spec`` maps param name -> (type, default). A dynamic function is
     built and registered; the wrapped version guarantees the JSON isError shape.
+    FR-021/D-10: every ``...`` sentinel-declared parameter arriving MISSING or as
+    explicit null is refused at this boundary — before service logic runs — with a
+    named-parameter §2.1 VALIDATION_ERROR (two distinct wordings, one code class).
     """
     defaults = {k: v[1] for k, v in param_spec.items()}
     types_ = {k: v[0] for k, v in param_spec.items()}
     wrapped = _wrap(fn)
 
     def dynamic(**kwargs):
+        refusal = _boundary_refusal(kwargs, defaults)  # FR-021 boundary: BEFORE service logic
+        if refusal is not None:
+            return refusal
         kwargs = {k: v for k, v in kwargs.items() if k in types_}
-        for k, t in types_.items():
+        for k in types_:
+            if defaults[k] is ...:
+                continue  # sentinel param: present + non-null already guaranteed by the boundary check
             if k not in kwargs or kwargs[k] is None:
-                kwargs[k] = defaults.get(k)
+                kwargs[k] = defaults.get(k)  # declared default (None/False) — unchanged from pre-T055
         return wrapped(**kwargs)
 
     dynamic.__name__ = name
     dynamic.__doc__ = description
     # FastMCP builds its argument-validation model from ``inspect.signature``.
-    # ``dynamic`` only declares ``**kwargs``, so we pin the real signature here;
-    # without it the wire schema collapses to a single required ``kwargs: dict``
-    # field and every tool call fails validation over the transport.
-    dynamic.__signature__ = inspect.signature(fn)
+    # Pin the boundary signature derived from param_spec (see _tool_signature);
+    # without a pinned signature the wire schema collapses to a single required
+    # ``kwargs: dict`` field and every tool call fails validation over the transport.
+    dynamic.__signature__ = _tool_signature(param_spec)
     server.add_tool(dynamic, name=name, description=description,
                     structured_output=False)
 
@@ -156,16 +272,25 @@ def _register_write_tool(server: FastMCP, name: str, fn, description: str,
     ``context: Context`` parameter (FastMCP injects the live request context and
     ``find_context_parameter`` detects the annotation). After the wrapped
     service call succeeds, the changed resource URIs are notified.
+    FR-021/D-10 boundary validation applies exactly as in :func:`_register_tool`:
+    a MISSING / explicit-null ``...`` sentinel-declared parameter is refused with
+    the §2.1 VALIDATION_ERROR before the service call AND before any resource
+    notification (a refused write changes nothing, so there is nothing to notify).
     """
     defaults = {k: v[1] for k, v in param_spec.items()}
     types_ = {k: v[0] for k, v in param_spec.items()}
     wrapped = _wrap(fn)
 
     async def dynamic(context: Context, **kwargs):
+        refusal = _boundary_refusal(kwargs, defaults)  # FR-021 boundary: BEFORE service logic + notifications
+        if refusal is not None:
+            return refusal
         kwargs = {k: v for k, v in kwargs.items() if k in types_}
-        for k, t in types_.items():
+        for k in types_:
+            if defaults[k] is ...:
+                continue  # sentinel param: present + non-null already guaranteed by the boundary check
             if k not in kwargs or kwargs[k] is None:
-                kwargs[k] = defaults.get(k)
+                kwargs[k] = defaults.get(k)  # declared default (None/False) — unchanged from pre-T055
         result = wrapped(**kwargs)
         if getattr(result, "isError", False):
             return result
@@ -174,18 +299,13 @@ def _register_write_tool(server: FastMCP, name: str, fn, description: str,
 
     dynamic.__name__ = name
     dynamic.__doc__ = description
-    # Pin the real signature (Context + params) so the wire schema is correct
-    # and FastMCP injects the Context; without it the schema collapses to a
-    # single required ``kwargs: dict`` field.
-    sig_params = [
-        inspect.Parameter("context", inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                          annotation=Context),
-    ]
-    for k, t in types_.items():
-        sig_params.append(
-            inspect.Parameter(k, inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                              annotation=t, default=defaults.get(k)))
-    dynamic.__signature__ = inspect.Signature(sig_params)
+    # Pin the boundary signature (Context + param_spec params) so the wire schema is
+    # correct and FastMCP injects the Context; ``find_context_parameter`` keeps
+    # detecting the annotated ``context`` parameter via the function's own
+    # annotations. See _tool_signature for the FR-021/D-10 sentinel-param
+    # relaxation. Without a pinned signature the schema collapses to a single
+    # required ``kwargs: dict`` field.
+    dynamic.__signature__ = _tool_signature(param_spec, with_context=True)
     server.add_tool(dynamic, name=name, description=description,
                     structured_output=False)
 

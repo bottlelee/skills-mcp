@@ -57,6 +57,7 @@ class Config:
     audit_keep_days: int
     runs_limit: int
     max_skills_per_scope: int       # 0 = unlimited
+    max_pending_proposals_per_scope: int   # FR-010; 0 = unlimited (explicit operator choice only)
     stale_days: int
     archive_keep_days: int
     http_port: int
@@ -106,10 +107,26 @@ def load_config() -> Config:
         project_slug=_get_str("MCP_SKILLS_PROJECT_SLUG", None),
         history_limit=_get_int("MCP_SKILLS_HISTORY_LIMIT", 10, lo=0),
         proposal_ttl_hours=_get_int("MCP_SKILLS_PROPOSAL_TTL_HOURS", 24, lo=1),
-        proposal_keep_days=_get_int("MCP_SKILLS_PROPOSAL_KEEP_DAYS", 14, lo=0),
-        audit_keep_days=_get_int("MCP_SKILLS_AUDIT_KEEP_DAYS", 30, lo=0),
+        # Retention knobs default to 0 = retention-based pruning disabled
+        # (unlimited; data-model.md §6 "default change only"). Positive values
+        # keep the established GC age-cutoff semantics unchanged. C-0 citation
+        # rule: quoting contracts/proposal-lifecycle-contracts.md §5 verbatim —
+        # "the early return gates retention-based pruning only; the FR-009
+        # expired-marking duty (§2/§6) applies regardless of retention knobs".
+        proposal_keep_days=_get_int("MCP_SKILLS_PROPOSAL_KEEP_DAYS", 0, lo=0),
+        audit_keep_days=_get_int("MCP_SKILLS_AUDIT_KEEP_DAYS", 0, lo=0),
         runs_limit=_get_int("MCP_SKILLS_RUNS_LIMIT", 200, lo=0),
         max_skills_per_scope=_get_int("MCP_SKILLS_MAX_SKILLS_PER_SCOPE", 50, lo=0),
+        # FR-010 pending cap (T034 / data-model.md §6 row 1; error catalog §3.1
+        # row 1): maximum unresolved proposals per scope — counting class =
+        # live-pending ∪ expired-marked-unpruned (data-model.md §4). Default
+        # 500 (spec A3); `lo=0` clamps negatives to 0 (lifecycle §3); `0` =
+        # unlimited ONLY as an explicit operator choice. Enforcement lives in
+        # the service.py propose critical section — count+insert inside ONE
+        # atomic unit (plan D-01 / UV-a). Naming parallels the active-skill knob
+        # (constitution §V convention; error catalog §3.1 row 1).
+        max_pending_proposals_per_scope=_get_int(
+            "MCP_SKILLS_MAX_PENDING_PROPOSALS_PER_SCOPE", 500, lo=0),
         stale_days=_get_int("MCP_SKILLS_STALE_DAYS", 90, lo=0),
         archive_keep_days=_get_int("MCP_SKILLS_ARCHIVE_KEEP_DAYS", 180, lo=0),
         http_port=_get_int("MCP_SKILLS_HTTP_PORT", 9527, lo=1, hi=65535),

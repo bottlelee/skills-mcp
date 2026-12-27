@@ -4,53 +4,63 @@ Instructions for OpenCode sessions working in this repo.
 
 ## What this repo is
 
-This is a **Spec Kit (Software-Driven Development)** project, not an application.
-There is **no build, test, lint, typecheck, or CI** here. Do not hunt for
-`npm test`, `pytest`, a `Makefile`, or `.github/workflows` — they don't exist.
-The deliverable is a feature spec → plan → tasks → implementation produced by
-the Spec Kit workflow.
+**mcp-skills** — a reusable procedural-knowledge (SOP) library exposed as an MCP
+server (Python / FastMCP; stdio + HTTP transports, `local` and `sqlite` storage
+backends). It is an application: dependencies, tests, and a container delivery
+gate all exist here.
 
-## Source of truth
+The product contract — env vars, tool/resource surface, storage layout, project
+tree — lives in **README.md**. Read it instead of guessing; this file only covers
+how to work here safely.
 
-The workflow is defined by OpenCode command specs, **not prose docs** (there is
-no README). When anything about the process is unclear, read the command files
-first:
+## Commands
 
-- `.opencode/commands/speckit-*.md` — the real command definitions
-  (`specify`, `plan`, `tasks`, `implement`, plus `clarify`, `analyze`,
-  `checklist`, `converge`, `constitution`).
+- Install for dev: `pip install -e ".[test]"` (into `.venv`).
+- Fast iteration: `.venv/bin/python -m pytest -q tests`.
+- **Delivery verdict: `make test`** — builds the podman image and runs the full
+  suite inside it (Constitution Principle I). A feature counts as delivered only
+  when `make test` is green; a host-side run is iteration, not delivery.
+- Run the server: `python -m mcp_skills stdio` or `http` (see README "Entry modes").
 
-## The workflow
+## Tests
 
-Canonical cycle, with human review gates between phases:
+`tests/unit` and `tests/integration` are parametrized over **both** storage
+backends — a change green on only one backend is incomplete. `tests/e2e` starts
+real uvicorn servers and drives `/mcp` + `/sse` with the real MCP SDK client;
+the transport is never mocked.
+
+## Spec Kit workflow
+
+This repo is developed through Spec Kit. Canonical cycle, with human review gates
+between phases:
 
 ```
 /speckit.specify  → (approve spec)  → /speckit.plan  → (approve plan)  →
 /speckit.tasks    → /speckit.implement
 ```
 
-Prefer running the `/speckit.*` commands over hand-writing the spec/plan/tasks
-files by hand — they resolve templates and scaffold correctly.
+- Command definitions: `.opencode/commands/speckit-*.md` — the source of truth
+  for the process. Prefer running these over hand-writing spec/plan/tasks files.
+- Feature artifacts live in `specs/<NNN-name>/`, numbered sequentially
+  (e.g., `003-boxer-hardening/`).
+- Governance: `.specify/memory/constitution.md` — non-negotiable rules; amend only
+  via `/speckit.constitution`. Principle I is the container gate above.
 
-## Output locations
-
-- Feature files (`spec.md`, `plan.md`, `tasks.md`, `checklist.md`) live in
-  `specs/<feature-dir>/` by default; override with `SPECIFY_FEATURE_DIRECTORY`.
-- Governance: `.specify/memory/constitution.md` — non-negotiable rules; amend
-  with `/speckit.constitution`.
-- Templates: `.specify/templates/`; scripts: `.specify/scripts/{bash,python}/`.
+Automated variant of the cycle: the `speckit-hyperdrive` skill orchestrates the
+whole pipeline with adversarial validation. Its rules are self-contained — load
+them on demand from skills MCP resource
+`skills://skill/global/speckit-hyperdrive`; nothing is duplicated here.
 
 ## Gotchas
 
-- `init-options.json`: features are created **in place** (`here: true`), numbered
-  **sequentially**, use the **python** scripts (`script: py`), and **symlinks are
-  disabled**.
-- Don't commit machine-local state. `.specify/.gitignore` excludes
-  `feature.json`, `extensions/*/local-config.yml`,
-  `integrations/packages/`, and `integrations/packages.json`.
-- Amending the constitution must bump `CONSTITUTION_VERSION` per semver, and the
-  file carries a temporary `SYNC IMPACT REPORT` HTML comment that must be
-  **removed before committing**. It currently also has an unresolved
-  `TODO(RATIFICATION_DATE)` field — fill it in when you next touch governance.
-- `.specify/extensions.yml` (absent here) registers `before_*/after_*` hooks the
-  commands run automatically — check for it before assuming a command is inert.
+- `.specify/init-options.json`: features are created **in place** (`here: true`),
+  numbered **sequentially**, use the **python** scripts (`script: py`), and
+  symlinks are **disabled**. Don't fight these.
+- `skills/` at repo root holds markdown copies (skills-MCP frontmatter) of the
+  speckit-* workflow skills — they are not the live store; skill content is
+  managed through the skills MCP two-phase propose → apply flow. Constitution
+  Principle II's no-direct-edit ban binds the live library in the MCP store, not
+  these mirrors: they are maintained like any repo file, via git commits.
+- The host `.venv` interpreter and the delivery image's Python can differ (today:
+  3.14 on host vs `python:3.12-slim` via `BASE_IMAGE`). Version-skew failures
+  are iteration noise — only the container run of `make test` is proof.

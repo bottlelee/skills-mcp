@@ -22,6 +22,40 @@ from pathlib import Path
 from .base import SkillRow, StoreBackend
 from .skill import split_markdown
 
+# FR-009 grace window G — contracts/proposal-lifecycle-contracts.md §2 notation:
+# "grace window G = 7 days"; binding formula (§2 row 1): mark a `pending`
+# proposal `expired` ⟺ `now > expires + G`. P-D frozen ruling: the arithmetic
+# is BINDING, not to be re-litigated from FR-009/US4-s2 wording. Strict
+# inequality — grace-boundary EQUALITY marks nothing (T033 t3a pin). Frozen
+# contract constant, deliberately NOT a config knob. Kept in lockstep with the
+# local.py counterpart (NFR-004 observable parity; independent modules).
+_GC_GRACE_DAYS = 7
+
+
+def _proposal_expires_or_none(value: object) -> datetime | None:
+    """Parse a persisted ``expires`` stamp for FR-009 GC marking.
+
+    Returns an aware datetime or ``None``; ``None`` (missing / non-string /
+    malformed) means the record must NOT be marked — without evidence of a
+    past-boundary expiry, lifecycle §2 row 2's "never reclaim early" bias wins
+    (conservative skip). A parseable-but-naive stamp reads as UTC, matching
+    this codebase's stored-timestamp convention; every shipped writer emits
+    aware ISO-8601 UTC via ``service.iso()`` anyway. Kept semantically
+    identical to local.py's counterpart — NFR-004: the FR-009 marking predicate
+    is observably identical on both backends (independent modules, deliberately
+    duplicated rather than shared).
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS skills (
     scope TEXT, skill_id TEXT, content TEXT, version INTEGER,
@@ -56,6 +90,39 @@ CREATE TABLE IF NOT EXISTS archived (
 """
 
 
+def _ensure_archived_digest_column(conn: sqlite3.Connection) -> None:
+    """FR-015/T043 additive archive-digest column — guarded connect-time migration.
+
+    data-model.md §5 digest-addition row: ``archived.content_sha256`` is an
+    **additive nullable column** applied via "PRAGMA table_info check → ALTER
+    TABLE ADD COLUMN", because "CREATE TABLE IF NOT EXISTS will not retrofit
+    existing dbs". The ``_SCHEMA`` above stays byte-faithful to the pre-feature
+    shape; this migration runs on EVERY connect so fresh and legacy schemas
+    converge through one code path.
+
+    Idempotent + guarded: column present ⇒ no-op (repeated connects never
+    re-run ALTER). Non-destructive per Constitution III: additive only, zero
+    data rewrite — rows created before this feature keep NULL here, which is
+    the native "legacy archives lack it" shape whose A6 proceed-with-warning
+    semantics are T044 step 4's business (never refused for absence alone).
+    """
+    cur = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='archived'")
+    if cur.fetchone() is None:
+        return   # no archived table yet — nothing to migrate at this point
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(archived)")]
+    if "content_sha256" in cols:
+        return   # guarded no-op on every later connect
+    try:
+        conn.execute("ALTER TABLE archived ADD COLUMN content_sha256 TEXT")
+    except sqlite3.OperationalError as exc:
+        # A second process may have raced us here (shared center db) and SQLite
+        # has no ``ADD COLUMN IF NOT EXISTS`` — the duplicate-column error is
+        # then a benign concurrent-success signal; anything else must surface.
+        if "duplicate column" not in str(exc).lower():
+            raise
+
+
 class SQLiteBackend(StoreBackend):
     def __init__(self, config):
         self.config = config
@@ -82,6 +149,10 @@ class SQLiteBackend(StoreBackend):
                         "SELECT name FROM sqlite_master WHERE type='table'")
                     if not cur.fetchone():
                         conn.executescript(_SCHEMA)
+                    # FR-015/T043 guarded connect-time migration — runs for BOTH
+                    # fresh and legacy schemas (CREATE IF NOT EXISTS above will
+                    # not retrofit existing dbs); idempotent per its docstring.
+                    _ensure_archived_digest_column(conn)
                     conn.commit()
                     self._local.conn = conn
                     self._local.db = db
@@ -238,6 +309,27 @@ class SQLiteBackend(StoreBackend):
         if row is None:
             return None
         return {"key": key, "scope": scope, "content": row["content"]}
+
+    def get_archive_digest(self, scope: str, key: str) -> str | None:
+        """Additive digest side-read for D-05/T044 step 4 (contract in base.py).
+
+        Selects ``archived.content_sha256`` — the column T043's guarded connect-time
+        migration guarantees on EVERY connection (:meth:`_conn` runs it before any
+        handle is returned, so no legacy-db window exists here; exposure to a missing
+        table is exactly :meth:`get_archive`'s pre-existing class — prepare calls that
+        first, so this read adds no new failure mode). Row absent ⇒ ``None``; NULL (the
+        native legacy shape) or a non-string/empty value ⇒ ``None`` as well = "no usable
+        recorded digest", which §5 step 4 / A6 route to proceed-with-warning and never
+        to refusal. Read-only SELECT on the per-thread connection — zero new lock
+        acquisitions (WAL readers do not block the apply writer); the restore write
+        path below stays untouched this round (T045's unification surface)."""
+        row = self._conn().execute(
+            "SELECT content_sha256 FROM archived WHERE scope=? AND key=?",
+            (scope, key)).fetchone()
+        if row is None:
+            return None
+        value = row["content_sha256"]
+        return value if isinstance(value, str) and value else None
 
     def count_active(self, scope: str) -> int:
         row = self._conn().execute(
@@ -409,13 +501,18 @@ class SQLiteBackend(StoreBackend):
         versions = {str(v["version"]): v["content"] for v in ver_rows}
         conn.execute(
             "INSERT INTO archived(scope, key, skill_id, created_at, content, "
-            "version, created, updated, history_json, runs_json, versions_json) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "version, created, updated, history_json, runs_json, versions_json,"
+            " content_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (scope, key, skill_id, datetime.now(timezone.utc).isoformat(),
              skill.content, skill.version, skill.created, skill.updated,
              json.dumps(history, ensure_ascii=False),
              json.dumps(runs, ensure_ascii=False),
-             json.dumps(versions, ensure_ascii=False)))
+             json.dumps(versions, ensure_ascii=False),
+             # FR-015/T043 (data-model.md §5 digest-addition row): digest over
+             # the archived content bytes — same sha256(utf-8) formula as
+             # versions.content_sha256; recorded at archive time from this
+             # feature onward (legacy rows keep NULL ⇒ A6 path, T044 step 4).
+             _sha(skill.content)))
         conn.execute("DELETE FROM skills WHERE scope=? AND skill_id=?",
                      (scope, skill_id))
         conn.execute("DELETE FROM versions WHERE scope=? AND skill_id=?",
@@ -431,7 +528,22 @@ class SQLiteBackend(StoreBackend):
             "WHERE scope=? AND skill_id=? ORDER BY rowid ASC",
             (scope, skill_id)).fetchall()]
 
-    def restore_skill(self, scope: str, key: str) -> dict:
+    def restore_skill(self, scope: str, key: str, prepared: dict) -> dict:
+        """Restore an archived skill as a brand-new version — T045/D-05 unified write.
+
+        STOPS raw-copying the archive row's bytes: everything written for the restored
+        version now comes from the SINGLE service-prepared canonical payload (``prepared``,
+        built by ``_prepare_restore`` in service.py) whose recorded digest was verified
+        against the archive read inside the prepare boundary BEFORE any write here — zero
+        post-verification transformation, so unification cannot weaken FR-015 (research
+        R10; data-model §5 「Written content = the single service-prepared canonical
+        payload from D-05」). The archived row is still read for its LEDGER blobs
+        (history/runs/versions replay) and version arithmetic, exactly as at HEAD; the
+        minted-version versions-row INSERT behavior below is unchanged — only its content
+        source moves to the prepared bytes. Write identity stays ``archived.skill_id``
+        per data-model §5 FR-012 (sqlite's named derivation). Whole-run atomicity rides
+        apply()'s single transaction (§7 sqlite clause) — untouched here.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT * FROM archived WHERE scope=? AND key=?", (scope, key)).fetchone()
@@ -449,7 +561,11 @@ class SQLiteBackend(StoreBackend):
         new_version = max(existing, row["version"] or 0) + 1
         updated = datetime.now(timezone.utc).isoformat()
 
-        content = row["content"]
+        # T045/D-05: the written content is the service-prepared payload — the very
+        # bytes prepare digest-verified against this archive read BEFORE any write —
+        # not a fresh raw-copy of row["content"]. Same transaction, same rows; only
+        # the source of the bytes moves (R10: unification cannot weaken FR-015).
+        content = prepared["content"]
         conn.execute(
             "INSERT INTO skills(scope, skill_id, content, version, created, updated) "
             "VALUES(?,?,?,?,?,?)",
@@ -485,14 +601,67 @@ class SQLiteBackend(StoreBackend):
 
     # --- gc -------------------------------------------------------------
     def gc_expired_proposals(self, keep_days: int, now_iso: str) -> int:
+        """FR-009 expired marking + retention pruning — two duties, separately
+        gated; canonical description lives in local.py's counterpart docstring
+        (identical observable behavior on both backends, NFR-004). Summary:
+
+        Phase 1 — marking, runs REGARDLESS of retention knobs: every recorded
+        status exactly ``"pending"`` row whose persisted expiry sits strictly
+        past the grace boundary is flipped to the frozen literal ``"expired"``
+        ⟺ ``now > expires + G`` (G = :data:`_GC_GRACE_DAYS`; contract §2 row 1,
+        strict inequality — boundary equality marks nothing). Per contract §5
+        Defaults row (C-0 citation rule, verbatim): "the early return gates
+        retention-based pruning only; the FR-009 expired-marking duty (§2/§6)
+        applies regardless of retention knobs". Non-destructive bookkeeping —
+        only the ``status`` column moves; the record stays listed as an
+        unresolved-class member counting toward its scope's pending cap until
+        pruned or discarded (data-model §4 row 2; contract §2 row 4 "(default
+        0 ⇒ never)"). No sixth status string is introduced (lifecycle §1).
+
+        Phase 2 — pruning, gated by ``keep_days`` exactly as HEAD's early
+        return was: non-pending rows whose created timestamp predates the
+        cutoff are deleted. Rows marked in phase 1 of THIS run fall through to
+        this predicate within the same call (data-model §3: eligibility arises
+        after GC marks them) — the UPDATE-then-DELETE ordering is the sqlite
+        shape of local.py's per-file mark-then-prune fall-through, so both
+        backends end observably identical.
+
+        Returns the count of PRUNED rows only (existing callers/tests pin that
+        meaning; marking is bookkeeping and deliberately not counted). Write
+        discipline: contract §6 FP-P5 sqlite clause verbatim — "SQLite
+        marking/pruning remains covered by its existing transaction discipline"
+        — i.e. these statements ride the per-thread connection exactly like
+        every other write here (autocommit + ``_commit``; no new lock surface,
+        WAL single-writer + busy_timeout unchanged). Best-effort like all GC:
+        missing/malformed/naive expiry stamps are skipped via
+        :func:`_proposal_expires_or_none`, never crash the sweep.
+        """
+        now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
+        conn = self._conn()
+        # --- phase 1: FR-009 expired marking (knob-independent) -------------
+        for row in conn.execute(
+                "SELECT id, expires FROM proposals WHERE status = 'pending'"
+            ).fetchall():
+            expires = _proposal_expires_or_none(row["expires"])
+            if expires is not None and \
+                    now > expires + timedelta(days=_GC_GRACE_DAYS):
+                # Status re-checked inside the UPDATE: only rows still pending
+                # at write time are ever marked (a concurrent lazy-apply flip
+                # to "expired" is already terminal and must not be rewritten).
+                conn.execute(
+                    "UPDATE proposals SET status = 'expired' "
+                    "WHERE id = ? AND status = 'pending'", (row["id"],))
+        self._commit(conn)
+        # --- phase 2: retention pruning -------------------------------------
+        # "the early return gates retention-based pruning only; the FR-009
+        # expired-marking duty (§2/§6) applies regardless of retention knobs"
+        # — HEAD's `keep_days == 0` gate, preserved verbatim.
         if keep_days == 0:
             return 0
-        now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
         # Retain terminal proposals for ``keep_days`` (data-model §4). The
         # created timestamps are uniform ISO-8601 UTC strings, so a lexical
         # ``created < cutoff`` comparison is chronological.
         cutoff = (now - timedelta(days=keep_days)).isoformat()
-        conn = self._conn()
         before = conn.execute(
             "SELECT COUNT(*) AS n FROM proposals WHERE status != 'pending' "
             "AND created < ?", (cutoff,)).fetchone()["n"]

@@ -179,3 +179,46 @@ def test_record_skill_run_invalid_scope_raises_service_error(backend):
     with pytest.raises(ServiceError) as ei:
         service.record_skill_run("nope", "svc", "success")
     assert ei.value.code == "INVALID_SCOPE"
+
+
+# --- T005: cell-escaping injection payloads across BOTH formatters ---------
+# (NFR-002 matrix row 'index/history cell escaping' — verdict *Partial* at plan
+# time: only the index cap-pressure surface was asserted end-to-end above; this
+# guard covers both ``store/index._cell`` AND ``server._md_cell`` directly with
+# containment-breaking payloads, incl. the exact ``x\n| INJECTION | row |``.)
+
+from mcp_skills.store.index import _cell as _index_cell          # noqa: E402
+from mcp_skills.server import _md_cell                            # noqa: E402
+
+_CELL_PAYLOADS = [
+    "x\n| INJECTION | row |",   # the task-mandated payload (newline + pipes)
+    "a|b|c",                    # bare pipe column-break attempt
+    "\r\nrow two\rthree",       # CR/LF row-injection variants
+    "| leading and trailing |",
+]
+
+
+@pytest.mark.parametrize("formatter_name,formatter", [
+    ("store/index._cell", _index_cell),
+    ("server._md_cell", _md_cell),
+])
+@pytest.mark.parametrize("payload", _CELL_PAYLOADS)
+def test_cell_escape_containment_both_formatters(formatter_name, formatter,
+                                                 payload):
+    """Both table-cell formatters neutralise pipes and newlines.
+
+    Weakening either escape (dropping the ``\\|`` replace or a newline squeeze)
+    turns this parameterized guard red on both backends' rendering surfaces.
+    """
+    out = formatter(payload)
+    # Newline containment: no row break can survive in either direction.
+    assert "\n" not in out, f"{formatter_name} leaked a LF: {out!r}"
+    assert "\r" not in out, f"{formatter_name} leaked a CR: {out!r}"
+    if "|" in payload:
+        # Every original pipe MUST be backslash-escaped; after collapsing the
+        # escaped sequences no structural pipe may remain.
+        assert "\\|" in out, f"{formatter_name} did not escape pipes: {out!r}"
+        assert out.replace("\\|", "\x00").count("|") == 0, (
+            f"{formatter_name} left an unescaped pipe: {out!r}")
+    # The exact injection payload can never re-materialise as a table row.
+    assert "| INJECTION | row |" not in out

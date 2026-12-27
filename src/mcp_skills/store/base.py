@@ -112,6 +112,22 @@ class StoreBackend(abc.ABC):
         ...
 
     @abc.abstractmethod
+    def get_archive_digest(self, scope: str, key: str) -> str | None:
+        """Recorded content digest (data-model §5 ``content_sha256``) of one archived
+        entry — the ADDITIVE SIDE-READ companion to :meth:`get_archive` that lets the
+        D-05 prepare step (service.py ``_prepare_restore``, T044) read an archive's
+        content AND its recorded digest together inside the apply serialization
+        boundary while ``get_archive``'s observable ``{key, scope, content}`` contract
+        stays byte-unchanged on both backends (frozen #12 reserved alternative —
+        mechanism picked as side-read so no existing surface changes shape).
+
+        ``None`` means "no usable recorded digest": a legacy archive lacking the field
+        (native under either schema era), an absent archive record, or a corrupt /
+        non-string stored value. Per contracts/dependency-validation.md §5 step 4 and
+        spec A6 a caller must NEVER treat ``None`` as a refusal source — it routes to
+        proceed-with-warning; only a positive recorded-vs-stored mismatch may refuse."""
+
+    @abc.abstractmethod
     def count_active(self, scope: str) -> int:
         ...
 
@@ -157,10 +173,17 @@ class StoreBackend(abc.ABC):
         ...
 
     @abc.abstractmethod
-    def restore_skill(self, scope: str, key: str) -> dict:
-        """Restore an archived skill as a brand-new version (mint + rewrite
-        frontmatter), rebuild history/runs, and return
-        ``{skill_id, version, content}``."""
+    def restore_skill(self, scope: str, key: str, prepared: dict) -> dict:
+        """Restore an archived skill as a brand-new version and return
+        ``{skill_id, version, content}``.
+
+        T045/D-05 unified write: ``prepared`` is the single service-prepared canonical
+        payload from :meth:`SkillsService._prepare_restore` (service.py — seven gates,
+        all reads/validations complete before this call). Backends MUST write exactly
+        that prepared payload — never re-fetch or re-parse the archive for the written
+        content (a degraded value would have been refused in prepare already) — and both
+        must carry a history/versions row for the freshly minted version (FR-014; local's
+        ``append_history`` mirrors sqlite's minted versions-row block)."""
         ...
 
     @abc.abstractmethod

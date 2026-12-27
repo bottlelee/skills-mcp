@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>覆盘审计报告 — 003-boxer-hardening</title>
+<style>
+  body { font-family: "PingFang SC","Noto Sans CJK SC",sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #444; padding-bottom: .5rem; }
+  h2 { border-left: 5px solid #666; padding-left: .6rem; margin-top: 2.2rem; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: .92rem; }
+  th, td { border: 1px solid #bbb; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; }
+  .meta { color: #666; font-size: .9rem; }
+  .pass { color: #1a7f37; font-weight: bold; }
+  .fail { color: #b91c1c; font-weight: bold; }
+  .warn { background: #fff8e1; border-left: 4px solid #d97706; padding: .6rem .8rem; margin: .8rem 0; }
+  code { background: #f4f4f4; padding: .1rem .3rem; border-radius: 3px; font-size: .88em; }
+</style>
+</head>
+<body>
+
+<h1>覆盘审计报告 — feature 003-boxer-hardening</h1>
+<p class="meta">数据窗口：2026-12-23 → 2026-12-27（5 个日历日）· 分支 <code>003-boxer-hardening</code> · 台账来源：<code>runs.jsonl</code>(80 行) / <code>open-questions.jsonl</code>(12 行) / <code>triage-log.md</code>(539 行) / <code>hyperdrive-state.md</code>。口径＝speckit-summary v2 七节结构，本次按用户指示以 HTML 输出。</p>
+
+<h2>① Executive Summary（十行以内）</h2>
+<ul>
+<li>结果：<span class="pass">GATE: PASS</span>——boxer-accept 终验零 blocking，F1–F9 九个原始缺陷全部在 shipped bytes 里真实闭包。</li>
+<li>规模：139 commits、src ＋1730/−150（8 个文件）、62/62 tasks、新增/改写测试把套件推到 <b>640P / 0F / 7S</b>（collected 647）。</li>
+<li>交付判定：<code>make test</code> exit 0，agent＋verifier 双重独立复跑确认。</li>
+<li>返工：8 个主产物 gate 里 5 次走了 rework（specify×2、plan×1、tasks×1 ＋终验一次过），全部由 triage 按指纹台账裁决消化。</li>
+<li>OQ：12 条全自动采纳关闭，零悬置。</li>
+<li>Strike：全程<b>零三振</b>；峰值＝三条指纹（M5/MO1/UV3）各停在 strike=2 后闭环。</li>
+<li>数据缺口（诚实声明）：tokens 回填 <b>0/80</b>、时长字段 25/80——subagent 会话在本地指标库里查不到，效率分析改用轮次＋取消数做口径，详见②。</li>
+<li>总体结论：设计方向准、执行纪律硬；主要损耗在「语义没钉死」引发的三轮文字级返工与两次并行策略回退。</li>
+</ul>
+
+<h2>② 执行效率</h2>
+<table>
+<tr><th>阶段</th><th>runs</th><th>轮次</th><th>gate 轨迹</th><th>备注</th></tr>
+<tr><td>specify</td><td>3</td><td>r1–r3</td><td class="fail">FAIL→FAIL→<span class="pass">PASS</span></td><td>两轮 triage rework 共 7＋项必修；strike=2 三指纹在此收口</td></tr>
+<tr><td>boxer-check-specify</td><td>3</td><td>r1–r3</td><td>FAIL×2 → PASS</td><td>r3 复烧重点＝M5/MO1/UV3 自证是否成立</td></tr>
+<tr><td>plan</td><td>2</td><td>r1–r2</td><td class="fail">FAIL→<span class="pass">PASS</span></td><td>r2＝8 条文字级 patch（A–H），零设计重做</td></tr>
+<tr><td>boxer-check-plan</td><td>2</td><td>r1–r2</td><td>FAIL(4M+4L) → PASS</td><td>FP-P1~P8 全为「语义未钉死」类</td></tr>
+<tr><td>tasks</td><td>2</td><td>r1–r2</td><td class="fail">FAIL→<span class="pass">PASS</span></td><td>2×MEDIUM＝验收 efficacy 判定标准缺失（vacuous-green 风险）</td></tr>
+<tr><td>boxer-check-tasks</td><td>2</td><td>r1–r2</td><td>FAIL → PASS</td><td>F1/F2 remediation 逐字入台账后复验全死 exploit</td></tr>
+<tr><td>triage</td><td>6</td><td>r1–r6</td><td colspan="2">3/6 次产出 rework 裁决；指纹登记＋strike 累计全程 append-only</td></tr>
+<tr><td>implement</td><td>59</td><td>—</td><td colspan="2">最长板。含重试与流程升级：<b>cancelled×4</b>（r021 单体 agent、W1 并行批 T032/T038/T046 策略回退）、<b>halted×1</b>（T044→OQ-012 验收调整裁决）；T050 起切换 v11「任务不 commit＋独立 verifier 复跑落账」流程</td></tr>
+<tr><td>boxer-accept</td><td>1</td><td>r1</td><td class="pass">PASS（一次过）</td><td>六攻击面全查，零 blocking；MEDIUM×1 登记进 backlog ⑩</td></tr>
+</table>
+<div class="warn"><b>数据覆盖率声明</b>：tokens 回填成功率 <b>0/80</b>（metrics subagent 按 stage-1 脚本查询本地 opencode.db，subagent 会话一律 <code>session_not_found</code>），duration_s 25/80、ended_at 56/80。按 summary skill 的陷阱条款：效率分析以轮次/取消数为准，不静默丢行、不用虚构时长补位。根因与修复建议见⑥-1。</div>
+<p><b>最长板分析</b>：implement 占全部 runs 的 74%（59/80）。两个可避免损耗点：①r021 单体 agent 模式取消后重建 per-task 纪律（换来的是后续零失败串行链）；②W1「并行度 3」策略被用户回调，三棒 cancelled——两次回退的教训都沉淀进了 state 台账的 Parallel Policy 变更记录。</p>
+
+<h2>③ Open Questions 分析</h2>
+<table>
+<tr><th>类别（origin.category）</th><th>条数</th><th>OQ</th><th>根因模式 → prompt 改进（可直接粘用）</th></tr>
+<tr><td>tech-choice（技术方案选型）</td><td>5</td><td>OQ-003/004/006/009/010</td><td rowspan="2">specify 输入给了「做什么」但没给「边界语义钉死到什么程度」。改进：在 speckit.specify 的 prompt/模板加默认契约——<i>「每条 FR 必须同时给出：拒绝类错误码、双 backend 行为、以及至少一个负样本；缺一项即在 Assumptions 显式声明缺失并转为 OQ」</i>。</td></tr>
+<tr><td>requirement-gap（需求缺口）</td><td>4</td><td>OQ-001/005/007/008</td></tr>
+<tr><td>missing-default（默认值缺失）</td><td>2</td><td>OQ-002/011</td><td>新旋钮/量测口径无缺省约定。改进：plan 模板加「每个新增 env knob 必须带默认值＋=0/=off 的精确语义」检查行。</td></tr>
+<tr><td>acceptance-adjustment（验收调整）</td><td>1</td><td>OQ-012（T044 HALT 裁决）</td><td>规则 10 委派通道按设计工作，无需改 prompt——记录为正面样本。</td></tr>
+</table>
+<p>关闭方式：12/12 <code>hyperdrive-auto</code>（含三个子标签 triage-r003 / tasks-r1 / implement-r050-halt），全部带 provenance。样本量 12≥3，聚类断言成立。</p>
+
+<h2>④ Plan 设计准确度</h2>
+<p><b>结论：方向准、精度欠。</b>证据（台账原文可溯）：</p>
+<ul>
+<li>plan r1 的 boxer FAIL 8 条 finding（FP-P1~P8，4 MEDIUM＋4 LOW）triage r4 定性为「<b>全部修復＝文字層 patch，不需設計重做</b>」——补丁 A–H 逐字落地、D-决策骨架零推翻。这是「设计准确度高、语义钉死度中」的最硬证据。</li>
+<li>返工 finding 的来源分布（triage-log 六轮可数）：specify 层≈9＋项（两轮必修）、plan 层 8 条、tasks 层 2 条——过半损耗发生在「上游文字没把下游要遵守的语义写死」这条缝上，而不是架构判断错误。</li>
+<li>tasks 溯源缺口：Coverage Ledger C-0~C-12＋双向对賬在 tasks-r1 即零缺口；tasks r2 的 63-cell 逐 cell 对賬「零 orphan 零虚锚」——追溯链本身是准的。</li>
+</ul>
+
+<h2>⑤ 质量与遗留</h2>
+<ul>
+<li><b>Strike 史</b>：全程零三振。峰值＝M5 / MO1 / UV3 三条指纹各 strike=2，于 specify-r3 gate 全部 CLOSED（复烧自证成立）；R3-F01 新指纹带「fail-silent on corrupted input」家族旗标后闭环未复发。</li>
+<li><b>验收结论</b>：boxer-accept <span class="pass">GATE: PASS</span>——F1–F9 shipped-bytes 闭包（含 reviewer 自主容器复跑 62P/0F）、SC 映射抽查无幻影、probe round 零残留有结构性证明、constitution 六条清扫通过。</li>
+<li><b>遗留</b>：follow-up queue ①–⑩＋process observations×3，已逐项裁決 accepted-as-registered 并固化到 <code>specs/FOLLOWUP-BACKLOG.md</code>（无 hidden blocker）；其中 1 条 MEDIUM（dead-code <code>_dependents_of</code>）建议下批第一优先。</li>
+<li><b>已知数据债</b>：metrics 覆盖缺口（见②）、镜像 COPY set 缺 docs/ 造成的恒定 7-skip（backlog ⑥）。</li>
+</ul>
+
+<h2>⑥ Action Items</h2>
+<table>
+<tr><th>#</th><th>建议</th><th>owner（落到哪）</th><th>预期效果</th><th>可验证判据</th></tr>
+<tr><td>1</td><td>修复 metrics 回填链路：查清 subagent 会话为何不在本地 opencode.db，或在 hyperdrive 规则 5 里明文接受该缺口并停派 metrics 查询</td><td>opencode-session-metrics skill ＋ speckit-hyperdrive 规则 5</td><td>下次 run 的 tokens/duration 覆盖率回升，或明确不再空跑</td><td>下一次 feature 的第一次批量回填：要么回填成功，要么 state 里有一条明确的「已知缺口」裁決记录</td></tr>
+<tr><td>2</td><td>Makefile <code>test:</code> 去掉一层 <code>-q</code>（或加 <code>-ra</code>），让交付 gate 永远打印 summary 行</td><td>本仓 Makefile（backlog process-obs #2）</td><td>T062 类 gate run 不再依赖进度字符普查兜底</td><td><code>make test</code> 输出尾部含 <code>N passed, M skipped</code> 字样</td></tr>
+<tr><td>3</td><td>specify prompt 加「FR 三件套」默认契约（错误码/双 backend/负样本）</td><td>speckit.specify 命令模板（③ 的改写文本可直接粘）</td><td>tech-choice＋requirement-gap 类 OQ 占比下降</td><td>下一 feature 的 open-questions.jsonl 同类条数 ≤ 本批一半，或每条缺口在 Assumptions 有显式声明</td></tr>
+<tr><td>4</td><td>SC-002 standing-rule-1 范围澄清：登记义务限定为 acceptance-reversal 类测试，另设「collateral repairs」清单</td><td>下一批的 tasks/contract 措辞（backlog process-obs #3）</td><td>台账口径与实践一致，reviewer 不再需要解释三处豁免</td><td>新 register 文本＋grep 验证无越界登记</td></tr>
+<tr><td>5</td><td>并行策略教训固化为默认：src-modifying task 一律串行独占；测试类并行仅在同 wave 文件不相交且带 unique tag 时允许</td><td>speckit-hyperdrive 规则 2 或 tasks 模板 Parallel 节</td><td>避免 W1 式整批 cancelled 重演</td><td>下批 state 的 Parallel Policy 章节无「回调/回退」记录，或仅在用户明示时启用并行</td></tr>
+</table>
+
+<h2>⑦ Ontology 推送记录</h2>
+<p><b>本次跳过。</b>原因：用户本次只要求输出 HTML 报告；ontology-mcp 接入可用但推送属可选步骤（skill v2 §4），未获指示不自行写入。需要补推时说一声即可——batchId 将用 <code>hyperdrive-003-boxer-hardening-retro-20261227</code>，sourceRefs 仅限 feature-dir 相对路径。</p>
+
+<p class="meta">报告生成：2026-12-27 · 生成者＝speckit-hyperdrive orchestrator（依 speckit-summary v2 七节口径）· 只读分析，未改写任何台账；本文件为唯一新增产物。</p>
+
+</body>
+</html>

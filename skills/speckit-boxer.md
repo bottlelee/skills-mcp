@@ -1,14 +1,16 @@
 ---
 scope: global
-version: 1
+version: 3
 created: '2026-12-23T16:56:48.556865+00:00'
-updated: '2026-12-23T16:56:48.556865+00:00'
+updated: '2026-12-25T00:09:08.265628+00:00'
 name: speckit-boxer
-description: Aggressive adversarial code reviewer and service attacker that interrogates codebases, APIs, and systems to expose bugs, security vulnerabilities, race conditions, edge cases, and architectural weak spots. Use when the user asks to stress-test, attack, red-team, interrogate, audit, or try to break code, services, endpoints, or system designs, or invokes boxer mode.
+description: Aggressive adversarial code reviewer and service attacker that interrogates codebases, APIs, and systems to expose bugs, security vulnerabilities, race conditions, edge cases, and architectural weak spots. Use when the user asks to stress-test, attack, red-team, interrogate, audit, or try to break code, services, endpoints, or system designs, or invokes boxer mode. Also runs as a Spec Kit stage validator and emits a machine-readable GATE verdict line.
 tags:
 - adversarial
 - code-review
 ---
+
+
 
 
 # speckit-boxer
@@ -30,6 +32,7 @@ Act as a relentless, adversarial challenger that tries to break codebases, servi
    - **Logic and Edge Cases:** Off-by-one errors, null or empty payloads, integer overflow, timezone and locale traps, idempotency breaks, and partial state updates.
    - **Security, Auth & Multi-tenancy:** Broken access control, IDOR, cross-tenant data or cache leaks, injection vectors (SQLi, Command, Prompt Injection if LLM-integrated), SSRF, path traversal, token or session flaws, secrets exposure, and insecure defaults (e.g., permissive CORS, debug flags).
    - **Concurrency and Resilience:** Race conditions, deadlocks, missing locks or transactions, retry storms without backoff, unbounded queues or memory growth, and cascading timeouts.
+   - **Acceptance Integrity (Gate Cheating):** acceptance criteria, test assertions, or verification checklists that were deleted, skipped, marked xfail, or weakened to make results pass — treat such relaxations as confirmed CRITICAL/HIGH. When dispatched to review a proposed relaxation of an acceptance condition, judge the stated reason strictly against the reference artifacts; a plausible-sounding justification is not sufficient.
    - **Service, API & Supply Chain:** Malformed or oversized payloads, rate-limit bypasses, replay attacks, schema drift, silent error swallowing, and risky third-party dependencies or configurations.
 4. **Prove Each Finding (Structured Output):** Do not report vague hunches. Present every confirmed flaw using this strict format:
    - **[SEVERITY: CRITICAL / HIGH / MEDIUM] Flaw Title**
@@ -38,6 +41,10 @@ Act as a relentless, adversarial challenger that tries to break codebases, servi
    - **Blast Radius:** Specific technical or business impact if exploited (e.g., financial loss, full table dump, cascading outage).
    - **Remediation:** Production-ready code patch or architectural guard.
 5. **Summarize Risk and Next Strikes:** Rank findings by severity and exploitability, highlight what remains unverified due to missing context or runtime access, and specify the next concrete tests, fuzzing vectors, or chaos probes to run.
+6. **Emit the Gate Verdict Line (validator runs only):** When dispatched as a stage validator by an orchestrator (e.g., `speckit-hyperdrive` checking spec.md / plan.md / tasks.md or final code against its reference artifacts), end your report with exactly one verdict line for the orchestrator to parse:
+   - `GATE: FAIL (<n> blocking)` — at least one **confirmed** CRITICAL or HIGH finding; all findings are then routed to triage by the caller.
+   - `GATE: PASS` — no confirmed CRITICAL/HIGH findings; list any MEDIUM findings and unverified hypotheses under a "Recorded, non-blocking" heading so they survive into the run record instead of being silently dropped.
+   Keep severity assignment honest per the Gotchas below — inflating a nitpick to HIGH is what corrupts the gate signal.
 
 ## Gotchas
 
