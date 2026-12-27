@@ -232,9 +232,15 @@ make test
 ```
 
 ```bash
-podman run -d --name skills -p 9527:9527 -v skills-data:/data \
+podman run --replace -d --name skills-mcp --restart=always \
+     -p 9527:9527 -v skills-data:/data \
      -e MCP_SKILLS_HTTP_TOKEN=*** -e MCP_SKILLS_HTTP_HOST=0.0.0.0 mcp-skills
 ```
+
+The container is persistent (`--restart=always`): it restarts after crashes and engine restarts;
+re-running the same command upgrades in place (`--replace`). On rootless podman, also enable
+boot-time auto-start: `systemctl --user enable --now podman-restart.service` (or
+`loginctl enable-linger $USER` for system-level).
 
 The image is non-root, exposes `VOLUME ["/data"]`, and serves HTTP (SSE + Streamable HTTP) by
 default. End-to-end tests start a real `uvicorn` over real ports and drive both `/mcp` and

@@ -709,7 +709,7 @@ make test
 podman build -t mcp-skills .
 # 可複現離線建置（本地 base + PyPI wheels）
 make build-offline
-podman run -d --name skills \
+podman run --replace -d --name skills-mcp --restart=always \
   -p 9527:9527 \
   -v skills-data:/data \
   -e MCP_SKILLS_HTTP_TOKEN=*** \

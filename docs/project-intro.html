@@ -620,7 +620,7 @@ python -m mcp_skills stdio
 python -m mcp_skills http
 # 容器
 make build-offline          # 离线环境
-podman run -d --name skills -p 9527:9527 -v skills-data:/data \
+podman run --replace -d --name skills-mcp --restart=always -p 9527:9527 -v skills-data:/data \
   -e MCP_SKILLS_HTTP_TOKEN=*** mcp-skills</code></pre>
   <h3>client 接入</h3>
   <div class="grid g2">
