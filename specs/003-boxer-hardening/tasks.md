@@ -418,9 +418,10 @@ Single-project layout at repo root (plan §Project Structure): implementation un
   - 验收: mapping table complete with task/test ids; every trigger mapped to a shipped test target (no orphan triggers, no phantom claims — MO1-history lesson: do not claim coverage that does not exist).
   - Implement record (per-task agent, base HEAD b210bdd): **audit-only execution — zero src/, tests/, docs or other spec-file edits; the sole touched surface is this tasks.md (§SC-001 Trigger Map completion + this checkbox/record).** **(1) Trigger-enumeration reconciliation** — boxer-findings.md literally carries `Trigger:` lines in exactly five places: L12 (F1), L18 (F2), L24 (F3), L35 (F5), L41 (F6), grep-audited at this task; F4/F7/F8/F9 are 代理论证 findings whose Target/Blast-radius sections document attack scenarios without a literal Trigger line. 5 + 4 = **9 documented triggers — the "9/9" reconciles exactly** against spec SC-001's wording and plan §Testing-strategy item 2's enumeration (plan L221 lists precisely this set); nothing force-fitted, no excess trigger found beyond the nine. **(2) Per-trigger verification method** — for each of the 9: (a) test existence grep-anchored at HEAD (`def test_` sweep per mapped module + assertion-body reads; every anchor cited in §SC-001 Trigger Map with line numbers); (b) specified refusal/error class asserted (`DEPENDENCY_REQUIRED` / `VALIDATION_ERROR` / `PENDING_CAP_REACHED` verbatim A9 codes / zero-prune identity sweeps / `PROPOSAL_STALE` + byte-identical siblings / restore-refusal zero-write sweep / non-blocking secret warnings with diff / 100%-failure non-loopback bind trials / §2.1 wordings + §2.2 contained INTERNAL_ERROR); (c) zero-unintended-state-change assertions read where applicable (F1 `b` still active L62; F2 proposal-count identity L59; F3 exactly-cap-records-all-pending id-set equality L700–712; F4 pre/post snapshot identity across repeated real-GC rounds L270–281; F5 store-untouched sweep + empty field-change set + u2 pending-retained L210–218; F6 named sub-assertions victim/source/archive/pending L531–542; F9 `tool_calls == []` — boundary refuses before any state logic can run, L255–259); (d) dual-backend coverage verified through tests/conftest.py `backend` fixture (`params=["local","sqlite"]`, conftest L19–51) for every storage-touching trigger — F7's propose/apply legs included; F8 is transport-only (bind/reachability, no store writes ⇒ not backend-parametrized per the task wording "on both backends where the trigger touches storage"). **(3) In-container mapped-set run (positive green evidence)** — fresh `podman build --format docker -t mcp-skills .` on this tree (cache-hit at b210bdd content, corroborating src/tests unchanged since the r067 verifier image), then ONE targeted invocation of ALL 22 mapped node ids listed in §SC-001 Trigger Map: `podman run --rm --entrypoint python3 mcp-skills -m pytest <ids> -o addopts=""` → verbatim summary **"93 passed in 3.96s"** — zero failures, zero skips (the F8 IPv6-loopback trial executed rather than skipping on this platform; skip-with-reason behavior for v6-less platforms is by design per plan §Testing-strategy item 7 and untriggered here). Host was run for NO claim in this record. **(4) Full-suite zero-drift certification** — same image, `podman run --rm --entrypoint python3 mcp-skills -m pytest tests -o addopts=""` → verbatim **"640 passed, 7 skipped in 64.99s (0:01:04)"** ≡ expected gate **640P/0F/7S (collected 647)**; since this task edits only tasks.md (outside any test-collection surface), drift-zero is proven, not merely assumed. **(5) Ledger corrections/supplements — disclosed individually**: (i) **F3 row supplemented** — baseline read "T031/T032" only; boxer F3's trigger has a second half ("lazy expiry 不改 storage status，abandoned pending 永生") whose shipped carrier is T033's FR-009 marking family, so `test_gc_marks_pending_past_grace_boundary_under_default_knobs` was added as a named supplement — baseline pointer was under-representative rather than wrong; (ii) **F4 row supplemented** with the same module's `test_sc003_zero_prune_under_default_config`, disclosed because the F4 replay's own docstring (L255–258) names it as its falsifiable-count division-of-labor counterpart; (iii) every row concretized from task-id-only pointers to full `file::function` pytest node ids + read anchors — that completion IS this task's deliverable ("complete/verify the trigger→test mapping"); (iv) **no stale or wrong baseline pointer found** — all nine baseline task pointers (T010/T007/T031-T032/T021/T026+T027/T038/T046-T047/T050/T054) resolved to real shipped tests at first check; each was verified against its actual assertion body rather than assumed from the task checkbox. **(6) Orphan findings: NONE** — 9/9 triggers map to shipped regression tests proven by both anchor-read and green in-container execution; no phantom coverage row written (MO1-history lesson honored). **(7) Follow-ups routed**: one non-blocking observation for orchestrator visibility only — spec.md L245's SC-001 header tag reads "[F1–F7]" while the same line's body says "ALL 9 documented attack triggers" and boxer-findings documents F1–F9; cosmetic under-specification of a scope tag, no test-mapping impact (this audit carries all nine per plan item 2); spec.md was NOT edited by this task (outside its boundary + freeze discipline). No other follow-up generated. **(8) Constitution self-check** — **I**: all test-execution evidence herein comes from podman build+run on this tree's content; no host-side run backs any claim. **II/IV**: this mapping is precisely the reviewer surface for SC-001's "no attack path bypasses propose→consent→apply" verification duty — every row cites a real shipped test with loci read at audit time, so there is zero evidence-integrity exposure (Constitution IV); T059's review-level NFR-003 assertion duty is not preempted by this record. No constitution text touched. **(9) HALT status: NONE.** Disposition per rule 12(a): changes left uncommitted and unstaged; an independent verifier re-runs tests and lands the checkpoint if green (pre-existing orchestrator-dirty `specs/003-boxer-hardening/runs.jsonl` observed at kickoff and deliberately untouched/unstaged).
 
-- [ ] T058 C-6 removal-probe round (frozen #15) — after the suite is green, run ONE mutation-probe round under container-gate conditions (`make test`-equivalent env): for each falsifiability clause, temporarily mutate source to remove the guarded behavior → mapped seeded tests MUST turn RED → restore; mutations NEVER committed; evidence recorded in §Removal-Probe Evidence below. Mutation→red table (plan §Testing-strategy item 4 / quickstart §8 — consumed as landed text): (a) remove FR-023 apply-time base exemption ⇒ SC-012 preservation test red; (b) remove propose warning obligation for legacy ids ⇒ SC-012 warning assertion red; (c) remove `unresolved_legacy_dependencies` surface population ⇒ SC-012 surface assertion red; (d) remove FR-004 apply-time revalidation call ⇒ SC-013 disappearance tests red; (e) remove FR-013 restore dependency validation incl. parse-fail branch ⇒ BOTH SC-014 variant tests red (base T040 + unparseable T041); (f) reintroduce silent-skip of unparseable candidates in EITHER recomputation path ⇒ BOTH SC-011 paths red. A gate that stays green under any removal is not this feature's acceptance.
+- [x] T058 C-6 removal-probe round (frozen #15) — after the suite is green, run ONE mutation-probe round under container-gate conditions (`make test`-equivalent env): for each falsifiability clause, temporarily mutate source to remove the guarded behavior → mapped seeded tests MUST turn RED → restore; mutations NEVER committed; evidence recorded in §Removal-Probe Evidence below. Mutation→red table (plan §Testing-strategy item 4 / quickstart §8 — consumed as landed text): (a) remove FR-023 apply-time base exemption ⇒ SC-012 preservation test red; (b) remove propose warning obligation for legacy ids ⇒ SC-012 warning assertion red; (c) remove `unresolved_legacy_dependencies` surface population ⇒ SC-012 surface assertion red; (d) remove FR-004 apply-time revalidation call ⇒ SC-013 disappearance tests red; (e) remove FR-013 restore dependency validation incl. parse-fail branch ⇒ BOTH SC-014 variant tests red (base T040 + unparseable T041); (f) reintroduce silent-skip of unparseable candidates in EITHER recomputation path ⇒ BOTH SC-011 paths red. A gate that stays green under any removal is not this feature's acceptance.
   - 出处: frozen v2.0 C-6 + A-table item 15 (tasks-owned); spec SC-011/SC-012/SC-013/SC-014 falsifiability clauses; plan §Testing-strategy item 4; quickstart §8; triage r3 register #15 ("probe 項入 tasks 並在 container gate 實跑一輪").
   - 验收: six probes each evidenced with all three falsifiable artifacts per §Removal-Probe Evidence — exact re-appliable mutation diff, mapped-test pytest failure excerpt (test id + assertion line), post-restore empty `git status --porcelain`; zero probe mutations in any commit. Reviewer contract applies: a non-reproducible or fabricated row fails the T062 delivery review.
+  - Implement record (per-task agent, base HEAD 98107c8): **pure evidence task — ZERO committed changes; the sole touched surface is this tasks.md (§Removal-Probe Evidence fill-in + this checkbox/record).** All six mutation probes executed solo in one round under container-gate conditions (podman 6.2.1), every probe following the identical protocol: mutate `src/mcp_skills/service.py` → record verbatim `git diff` → `podman build --format docker -t mcp-skills .` → scoped in-container run `podman run --rm --entrypoint python3 mcp-skills -m pytest <mapped ids> -o addopts=""` → capture RED (exit 1 + per-node FAILED lines + assertion excerpts) → restore via `git checkout -- src/mcp_skills/service.py` → `git status --porcelain` proof → rebuild from restored tree → sanity re-run of the SAME mapped ids back to green. Each probe was fully restored before the next began; no probe bled into another (sanity greens confirm). **(1) Precondition gate** — full-suite container run at HEAD (`make test`) BEFORE any mutation: exit 0, progress-line tally {passed=640, skipped=7} total 647 ≡ expected **640P/0F/7S**. **(2) Probe outcomes — six mapped sets, all RED under removal, ZERO falsifiability failures**: (a) apply-time base exemption removed from `_check_declared_deps` ⇒ SC-012 preservation sequence ×2 backends red (`ServiceError DEPENDENCY_UNRESOLVED … ghost` raised at the sequence's step-3 apply — service.py:414); (b) propose warning obligation removed at `_propose_dep_gate`'s return ⇒ warning test ×2 red (`AssertionError: warning must list EACH unresolved id: ''`); (c) surface population binding removed in `search_skills` ⇒ T011 step-4 sequence ×2 AND both real-wire e2e nodes red ("surface field absent on legacy-bearing skill" / "surface field missing over the wire") — 4 failed; (d) FR-004 apply-time revalidation calls removed from BOTH `_do_apply` create and update branches ⇒ T008 disappearance tests ×2 branches ×2 backends red (`Failed: DID NOT RAISE ServiceError`) — 4 failed; (e) FR-013 restore dependency validation incl. parse-fail branch removed (`_prepare_restore` steps 5+6 replaced with tolerant no-refusal extraction) ⇒ BOTH SC-014 variant modules fully red — 12/12 collected nodes failed: T040 legs hit the must-refuse gate's "apply MUST be refused … but it SUCCEEDED" branch (dangling-edge restore went LIVE through the removal), T041 legs fail the verbatim-code assertion (`expected 'DEPENDENCY_UNRESOLVED' … got 'RESTORE_REJECTED'` — with the dependency-family refusal removed, structurally-broken depends_on now falls to step-7's validator family; SC-014 pins the dependency-family ROUTING, so these are red exactly because FR-013's check is gone); (f) silent-skip reintroduced in `_dependents_blocking` (both fail-closed appends removed — this single helper feeds BOTH recomputation paths: propose-time `_propose_delete` and apply-time boundary re-check, so "EITHER path" is satisfied by construction) ⇒ all 12 SC-011 refusal nodes across path A + path B red (`Failed: DID NOT RAISE ServiceError`). **(3) Mapping decisions disclosed** (recipe wordings consumed as landed): probe (c) maps to the field-PRESENCE assertions (T011 full-sequence step 4 + T013 wire legs); T011's §6 boundary-pin test (`test_surface_lists_extractable_ids_only`) is deliberately NOT in (c)'s mapped set — it pins absence-of-leak and would stay legitimately green under population removal, so including it could not falsify anything; probe (d) maps to the create/update disappearance anchors per the recipe's "(create/update branches)" — the rollback-leg test exercises a different helper (`_apply_dep_revalidation_rollback`, D-08) untouched by this mutation and is out of scope; probe (f)'s mapped set excludes the non-regression control `test_clean_scope_delete_unaffected` (not an SC-011 member — it stays green under the mutation, as a clean-scope delete should); it was re-proven green in the closing full-suite run. **(4) Final full-suite close** — after ALL restores: tree content-wise ≡ HEAD (`git status --porcelain` showed only orchestrator-owned runs.jsonl; `git diff --stat src/` empty), `make test` exit 0, tally {640 '.', 7 's'} = **640P/0F/7S** identical to the precondition ⇒ no probe residue anywhere. **(5) Zero-probe-mutation-in-history attestation** — HEAD unchanged at 98107c8 after the whole round (`git log --oneline -1`); `git diff --cached --stat` empty (nothing staged, ever); `git grep "T058 probe" HEAD -- src/` → zero hits (no mutation marker exists in any committed tree); zero commits created during this task. Mutation diffs survive ONLY as verbatim recorded text in §Removal-Probe Evidence below (+ transient `.tmp/probe_*.diff` scratch, gitignored, never staged). **(6) Environment observation routed for T062 validator awareness (non-blocking)** — `make test` combines pyproject ini `addopts = "-q"` with the Makefile CLI `-m pytest -q tests` ⇒ double-quiet output suppresses pytest's trailing summary line under this podman/python combo (verified both directions: single `-q` prints "N passed"; doubled does not). Verdicts therefore anchor on exit code + progress-line character tally for full runs; all scoped probe runs above used `-o addopts=""` and carry verbatim summary lines. Not a defect — `make test`'s exit status is unambiguous — recorded so the T062 gate runner is not surprised by a dot-only tail. **(7) Constitution self-check** — **I**: every verdict herein is a podman build+run container result; zero host-side pytest runs back any claim (host used only to parse captured container logs). **II/IV**: this round is precisely the attack-on-the-guards exercise Principle II/IV demand of the two-phase-write protections — each removal targeted the named falsifiability clause, every mapped test turned red, and no green-under-removal exists to mask; mutation text was recorded before restore so any reviewer can re-execute a row verbatim (reviewer contract honored by construction). No constitution text touched. **(8) HALT status: NONE.** Disposition per rule 12: this tasks.md edit left uncommitted and unstaged for the independent verifier; orchestrator-owned dirty `specs/003-boxer-hardening/runs.jsonl` observed at kickoff, deliberately untouched/unstaged throughout.
 
 - [ ] T059 NFR-003 review-level assertion — walk every new write path introduced by this feature and record the checklist verdicts in §NFR-003 Review below: no write to the skills store outside propose → full-diff shown → explicit user consent → apply; no server-side auto-archive or auto-update behavior introduced (Constitution II/IV); D-02/D-05/D-13 checks all live INSIDE those two phases; the restore prepare-and-validate hoist runs at APPLY time after consent and never creates or applies anything on its own.
   - 出处: spec NFR-003; plan coverage-map NFR-003 row ("review-level assertion in tasks checklist") + Constitution Check II/IV rows; constitution Principles II/IV.
@@ -544,12 +545,319 @@ With multiple developers: pair the same-file implementation chains per story; as
 **§Removal-Probe Evidence (T058)** — one line per probe, each row carrying THREE falsifiable artifacts filled at run time (triage-r6 · boxer-check-tasks r1 F2): **(1)** the exact unified diff of the mutation, re-appliable verbatim; **(2)** the mapped test's pytest failure excerpt under make-test conditions (test id + failing assertion line); **(3)** post-restore confirmation that `git status --porcelain` is empty. Reviewer contract: any row may be re-executed verbatim by re-applying its recorded diff — a non-reproducible or fabricated row fails the T062 delivery review:
 | # | Mutation (record exact unified diff — re-appliable verbatim) | Mapped seeded tests | pytest failure excerpt (test id + assertion line) | Result | Restore confirmed (+ empty `git status --porcelain`) |
 |---|----------|--------------------|------------------------|--------|-------------------|
-| a | remove FR-023 apply-time base exemption | SC-012 preservation (T011) | _pending_ | _pending_ | _pending_ |
-| b | remove propose warning obligation for legacy ids | SC-012 warning assertion (T011) | _pending_ | _pending_ | _pending_ |
-| c | remove `unresolved_legacy_dependencies` surface population | SC-012 surface assertion (T011/T013) | _pending_ | _pending_ | _pending_ |
-| d | remove FR-004 apply-time revalidation call | SC-013 disappearance (T008) | _pending_ | _pending_ | _pending_ |
-| e | remove FR-013 restore dependency validation incl. parse-fail branch | SC-014 base + unparseable variants (T040/T041) | _pending_ | _pending_ | _pending_ |
-| f | reintroduce silent-skip of unparseable candidates in either recomputation path | SC-011 both paths (T009) | _pending_ | _pending_ | _pending_ |
+| a | remove FR-023 apply-time base exemption — `_check_declared_deps` base-exempt computation → empty set (verbatim diff in §probe-a block below; apply-time-only: propose gate keeps its own exempt copy) | `tests/integration/test_legacy_edge_grandfathering.py::test_legacy_edge_preservation_full_sequence[local-backend]` + `[sqlite-backend]` (SC-012 preservation, T011) | step-3 `service.apply(...)` raised `ServiceError: update of global/'legacy-skill' declares depends_on id(s) that do not exist in scope 'global': ghost. …` at service.py:414 | **RED** — "2 failed in 0.07s" (exit 1); zero mapped green | YES — porcelain = orchestrator `runs.jsonl` only; post-restore sanity re-run "2 passed in 0.07s" |
+| b | remove propose warning obligation for legacy ids — `_propose_dep_gate` returns `[]` instead of the surviving-legacy list (verbatim diff §probe-b; covers both create+update callers via the single return site; C1 offender gate untouched) | `…grandfathering.py::test_warning_lists_each_unresolved_legacy_id[local-backend]` + `[sqlite-backend]` (SC-012 warning assertion, T011) | `AssertionError: warning must list EACH unresolved id: ''` at the test's `assert "ghost-a" in warnings_text and "ghost-b" in warnings_text` | **RED** — "2 failed in 0.04s" (exit 1); zero mapped green | YES — porcelain = orchestrator `runs.jsonl` only; post-restore sanity re-run "2 passed in 0.03s" |
+| c | remove `unresolved_legacy_dependencies` surface population — `search_skills` per-record binding forced to None so the field is never attached (verbatim diff §probe-c) | T011 step-4: `…grandfathering.py::test_legacy_edge_preservation_full_sequence[local-backend]` + `[sqlite-backend]`; T013 wire: `tests/e2e/test_legacy_surface_e2e.py::test_legacy_surface_local_store` + `::test_legacy_surface_sqlite_store` (SC-012 surface assertions) | integration: `AssertionError: surface field absent on legacy-bearing skill: {…'name': 'legacy-skill'…}`; wire: `AssertionError: surface field missing over the wire: {…'name': 'wire-legacy'…}` (real uvicorn + real SDK client, both backends) | **RED** — "4 failed in 0.47s" (exit 1); zero mapped green | YES — porcelain = orchestrator `runs.jsonl` only; post-restore sanity re-run "4 passed in 0.48s" |
+| d | remove FR-004 apply-time revalidation call(s) — BOTH `_do_apply` create- and update-branch `self._apply_dep_revalidation(...)` calls deleted (verbatim diff §probe-d; rollback branch's separate D-08 helper untouched) | `tests/integration/test_apply_revalidation_disappearance.py::test_create_dependency_deleted_before_apply_refused[local-backend]` + `[sqlite-backend]`, `::test_update_dependency_deleted_before_apply_refused[local-backend]` + `[sqlite-backend]` (SC-013 disappearance, T008) | all four: `Failed: DID NOT RAISE ServiceError` at the `with pytest.raises(ServiceError)` wrapping `service.apply(p["proposal_id"], session="t")` — vanished-dep applies now SUCCEED and write | **RED** — "4 failed in 0.15s" (exit 1); zero mapped green | YES — porcelain = orchestrator `runs.jsonl` only; post-restore sanity re-run "4 passed in 0.14s" |
+| e | remove FR-013 restore dependency validation incl. parse-fail branch — `_prepare_restore` steps 5+6 (strict-parse refusal + existence resolution) replaced with tolerant no-refusal extraction; steps 1–4/7 untouched (verbatim diff §probe-e) | BOTH SC-014 variant modules in full: `tests/integration/test_restore_dangling_dependencies.py::test_dangling_dependency_refused_naming_each_id`, `::test_legacy_no_digest_dangling_refused_identically`, `::test_digest_presence_never_changes_refusal_observation` + `tests/integration/test_restore_unparseable_archive.py::test_non_list_depends_on_refused_naming_defect`, `::test_non_string_entry_refused_naming_defect`, `::test_invalid_slug_entry_refused_naming_defect` — each ×[local-backend]/[sqlite-backend] (T040 base + T041 unparseable) | T040 legs: `Failed: dangling-dependency restore …: apply MUST be refused inside the serialization boundary with DEPENDENCY_UNRESOLVED naming EACH unresolvable id and write nothing …, but it SUCCEEDED with result={'ok': True, …}` (test_restore_dangling_dependencies.py:551); T041 legs: `expected verbatim code 'DEPENDENCY_UNRESOLVED' — … got 'RESTORE_REJECTED': restore integrity check failed (create-side validator re-run) …` at `_assert_dep_refusal` | **RED** — collected 12, "12 failed in 0.33s" (exit 1); zero mapped green | YES — porcelain = orchestrator `runs.jsonl` only; post-restore sanity re-run "12 passed in 0.23s" |
+| f | reintroduce silent-skip of unparseable candidates — `_dependents_blocking`: both fail-closed `unparseable.append(sid)` branches removed (silent continue) (verbatim diff §probe-f). This single helper feeds BOTH recomputation paths (propose-time `_propose_delete` + apply-time ACTION_DELETE boundary re-check), so "EITHER path" is satisfied by construction | `tests/integration/test_failclosed_dependent_scan.py::test_ordinary_delete_refused_when_unparseable_candidate_present[×corrupt-fm/nonlist-deps ×local/sqlite]`, `::test_ordinary_apply_refused_when_dependent_appears_unparseable[×2]` (path A), `::test_forced_delete_fails_closed_on_unparseable_candidate[×4]`, `::test_forced_delete_refused_at_apply_when_candidate_unparseable[×2]` (path B) — 12 nodes (SC-011 both paths, T009; clean-scope control excluded per record §(3)) | all twelve: `Failed: DID NOT RAISE ServiceError` at the `with pytest.raises(ServiceError)` around propose/apply delete — unforced AND forced deletes sail through with unparseable dependents present | **RED** — collected 12, "12 failed in 0.17s" (exit 1); zero mapped green | YES — porcelain = orchestrator `runs.jsonl` only; post-restore sanity re-run "12 passed in 0.13s" |
+
+Per-probe verbatim artifacts follow (each row's three falsifiable artifacts in full — re-appliable mutation diff, complete mapped-set RED excerpt with node ids + assertion lines, post-restore porcelain proof + sanity green). Protocol identical for all six probes and executed strictly serialized (restore+sanity before the next mutation): mutate `src/mcp_skills/service.py` → record `git diff` → `podman build --format docker -t mcp-skills .` → `podman run --rm --entrypoint python3 mcp-skills -m pytest <mapped ids> -o addopts=""` → capture → restore (`git checkout -- src/mcp_skills/service.py`) → porcelain proof → rebuild → sanity re-run. "Post-restore empty porcelain" is measured as: the ONLY line `git status --porcelain` prints is the orchestrator-owned dirty `M specs/003-boxer-hardening/runs.jsonl` observed at kickoff (never touched/staged by this task); `.tmp/` scratch is gitignored and invisible to porcelain. All pytest invocations carry `-o addopts=""` per the standing probe command contract; every run exits nonzero iff its mapped set contains failures (RED rounds: exit 1).
+
+**§probe-a — remove FR-023 apply-time base exemption ⇒ SC-012 preservation test red.** Locus: `SkillsService._check_declared_deps` (the sole helper feeding the C2 APPLY-side revalidation; `_propose_dep_gate` keeps its own exempt copy untouched, so the removal is apply-time-only exactly as the recipe names).
+
+Mutation diff (verbatim `git diff`, base blob b69d9c7 — re-apply with `git apply`):
+```diff
+diff --git a/src/mcp_skills/service.py b/src/mcp_skills/service.py
+index b69d9c7..520dc07 100644
+--- a/src/mcp_skills/service.py
++++ b/src/mcp_skills/service.py
+@@ -383,9 +383,9 @@ class SkillsService:
+             raise ValueError(
+                 f"frontmatter 'depends_on' of proposed content for "
+                 f"{action} {skill_id!r}: {e}") from e
+-        base = self._parsed_base_deps(scope, skill_id) \
+-            if action != ACTION_CREATE else []
+-        exempt = set(base) if base is not None else set()
++        # [T058 probe a] FR-023 apply-time base exemption REMOVED — no legacy
++        # entry is exempt; every declared id must resolve in-scope.
++        exempt: set[str] = set()
+         out = []
+         for d in declared:
+             if d in exempt:
+```
+
+Mapped run (2 nodes collected, both RED):
+```
+collected 2 items
+FAILED tests/integration/test_legacy_edge_grandfathering.py::test_legacy_edge_preservation_full_sequence[local-backend]
+FAILED tests/integration/test_legacy_edge_grandfathering.py::test_legacy_edge_preservation_full_sequence[sqlite-backend]
+============================== 2 failed in 0.07s ===============================
+```
+Failure anchor (both backends identical): the SC-012 sequence's step-3 apply — `res = service.apply(p["proposal_id"], session="t")` — raised instead of passing via exemption:
+```
+E           mcp_skills.service.ServiceError: update of global/'legacy-skill' declares depends_on id(s) that do not exist in scope 'global': ghost. Repair by updating the content to a resolvable dependency, or create the missing skill first.
+/usr/local/lib/python3.12/site-packages/mcp_skills/service.py:414: ServiceError
+```
+
+Restore proof + sanity: `git checkout -- src/mcp_skills/service.py` → porcelain shows only ` M specs/003-boxer-hardening/runs.jsonl`; rebuilt-from-restored-tree sanity re-run of the same 2 ids: `============================== 2 passed in 0.07s ==============================`.
+
+**§probe-b — remove propose warning obligation for legacy ids ⇒ SC-012 warning assertion red.** Locus: `SkillsService._propose_dep_gate`'s return (the single site whose value is the warning material at BOTH callers — create and update; the C1 offender refusal above it is untouched, so only the §3-item-2 obligation disappears).
+
+Mutation diff (verbatim, base blob b69d9c7):
+```diff
+diff --git a/src/mcp_skills/service.py b/src/mcp_skills/service.py
+index b69d9c7..a618eec 100644
+--- a/src/mcp_skills/service.py
++++ b/src/mcp_skills/service.py
+@@ -442,9 +442,9 @@ class SkillsService:
+                 f"scope {scope!r}: {', '.join(offenders)}. Every dependency "
+                 f"must name an existing skill in the same scope; fix the "
+                 f"depends_on list or create the missing skill first.")
+-        # FR-023 warning obligation: EACH surviving legacy entry named.
+-        preserved_legacy = [d for d in declared if d in exempt]
+-        return self._unresolved_ids(scope, preserved_legacy)
++        # [T058 probe b] FR-023 propose warning obligation REMOVED — surviving
++        # legacy entries yield no warning material (C1 gate above untouched).
++        return []
+ 
+     def _legacy_warnings(self, scope: str, unresolved: list[str]) -> list[str]:
+         """Non-blocking warnings listing each unresolved legacy id (§3 item 2)."""
+```
+
+Mapped run (2 nodes collected, both RED):
+```
+collected 2 items
+FAILED tests/integration/test_legacy_edge_grandfathering.py::test_warning_lists_each_unresolved_legacy_id[local-backend]
+FAILED tests/integration/test_legacy_edge_grandfathering.py::test_warning_lists_each_unresolved_legacy_id[sqlite-backend]
+============================== 2 failed in 0.04s ===============================
+```
+Failure anchor (both backends identical — the warning list is now empty):
+```
+>       assert "ghost-a" in warnings_text and "ghost-b" in warnings_text, (
+            f"warning must list EACH unresolved id: {warnings_text!r}")
+E       AssertionError: warning must list EACH unresolved id: ''
+E       assert ('ghost-a' in '')
+```
+
+Restore proof + sanity: porcelain shows only ` M specs/003-boxer-hardening/runs.jsonl`; sanity re-run of the same 2 ids after rebuild: `============================== 2 passed in 0.03s ==============================`.
+
+**§probe-c — remove `unresolved_legacy_dependencies` surface population ⇒ SC-012 surface assertion red.** Locus: `SkillsService.search_skills`' per-record binding (the one line that attaches the computed legacy edges to search records; with it bound to None the field is never present on any record — integration AND real-wire observability both removed).
+
+Mutation diff (verbatim, base blob b69d9c7):
+```diff
+diff --git a/src/mcp_skills/service.py b/src/mcp_skills/service.py
+index b69d9c7..aa16268 100644
+--- a/src/mcp_skills/service.py
++++ b/src/mcp_skills/service.py
+@@ -276,9 +276,9 @@ class SkillsService:
+                     "updated": s["updated"],
+                     "uri": f"skills://skill/{sc}/{s['name']}",
+                 }
+-                # FR-023 named surface: key present IFF non-empty (§6 presence
+-                # rule — conditional keeps clean records lean).
+-                unresolved = legacy_map[sc].get(s["name"])
++                # [T058 probe c] `unresolved_legacy_dependencies` surface
++                # population REMOVED — the field is never bound on any record.
++                unresolved = None  # legacy_map[sc].get(s["name"])
+                 if unresolved:
+                     rec[UNRESOLVED_LEGACY_FIELD] = unresolved
+                 results.append(rec)
+```
+
+Mapped run (4 nodes collected, all RED — T011 step-4 sequence ×2 + T013 real-wire legs):
+```
+collected 4 items
+FAILED tests/integration/test_legacy_edge_grandfathering.py::test_legacy_edge_preservation_full_sequence[local-backend]
+FAILED tests/integration/test_legacy_edge_grandfathering.py::test_legacy_edge_preservation_full_sequence[sqlite-backend]
+FAILED tests/e2e/test_legacy_surface_e2e.py::test_legacy_surface_local_store
+FAILED tests/e2e/test_legacy_surface_e2e.py::test_legacy_surface_sqlite_store
+============================== 4 failed in 0.47s ===============================
+```
+Failure anchors — integration legs (field gone from the record dict):
+```
+E       AssertionError: surface field absent on legacy-bearing skill: {'scope': 'global', 'name': 'legacy-skill', 'description': 'description maintained by user', 'version': 2, …}
+E       assert 'unresolved_legacy_dependencies' in {'scope': 'global', 'name': 'legacy-skill', 'description': 'description maintained by user', 'version': 2, ...}
+```
+wire legs (field gone over the REAL MCP transport — real uvicorn + real SDK client):
+```
+      | AssertionError: surface field missing over the wire: {'scope': 'global', 'name': 'wire-legacy', 'description': 'legacy base', 'version': 1, …}
+```
+
+Restore proof + sanity: porcelain shows only ` M specs/003-boxer-hardening/runs.jsonl`; sanity re-run of all 4 ids after rebuild: `============================== 4 passed in 0.48s ==============================`. Mapping note (see Implement record §(3)): T011's §6 boundary-pin test is deliberately unmapped here — it pins absence-of-leak and stays legitimately green under population removal, so it could not falsify this clause; the SC-012 surface assertion proper (field present + content correct) rides the sequence step 4 + both wire legs above.
+
+**§probe-d — remove FR-004 apply-time revalidation call ⇒ SC-013 disappearance tests red.** Locus: `SkillsService._do_apply` — BOTH the CREATE-branch and UPDATE-branch `self._apply_dep_revalidation(...)` invocations deleted (the recipe's "(create/update branches)"); the rollback branch's separate D-08 helper (`_apply_dep_revalidation_rollback`) is untouched, isolating this probe to FR-004 proper.
+
+Mutation diff (verbatim, base blob b69d9c7):
+```diff
+diff --git a/src/mcp_skills/service.py b/src/mcp_skills/service.py
+index b69d9c7..0582c62 100644
+--- a/src/mcp_skills/service.py
++++ b/src/mcp_skills/service.py
+@@ -1334,12 +1334,8 @@ class SkillsService:
+                 raise ServiceError("PROPOSAL_STALE", f"{skill_id!r} exists")
+             if self._cap_reached(scope):
+                 raise ServiceError("CAP_REACHED", f"{scope} cap reached")
+-            # FR-004 (C2): revalidate declared deps against CURRENT store state
+-            # inside the serialization boundary, BEFORE any put/history/audit
+-            # write — missing id ⇒ DEPENDENCY_UNRESOLVED naming it; zero writes.
+-            self._apply_dep_revalidation(action=action, scope=scope,
+-                                         skill_id=skill_id,
+-                                         content=proposal["content"])
++            # [T058 probe d] FR-004 (C2) apply-time revalidation call REMOVED
++            # from the CREATE branch — no dependency existence recomputation.
+             self.backend.put_skill(scope, skill_id, proposal["content"], 1,
+                                    iso(now), iso(now))
+             self._append_history(scope, skill_id, 1, "create", proposal["reason"],
+@@ -1352,10 +1348,8 @@ class SkillsService:
+             current = self._current_canonical(scope, skill_id)
+             if compute_sha256(current) != proposal["base_sha256"]:
+                 raise ServiceError("PROPOSAL_STALE", "skill changed since propose")
+-            # FR-004 (C2): same boundary-inner revalidation for update.
+-            self._apply_dep_revalidation(action=action, scope=scope,
+-                                         skill_id=skill_id,
+-                                         content=proposal["content"])
++            # [T058 probe d] FR-004 (C2) apply-time revalidation call REMOVED
++            # from the UPDATE branch — same removal as CREATE above.
+             cur_version = int(split_markdown(current).frontmatter.get("version", 0))
+             new_version = cur_version + 1
+             self.backend.put_skill(scope, skill_id, proposal["content"], new_version,
+```
+
+Mapped run (4 nodes collected, all RED):
+```
+collected 4 items
+FAILED tests/integration/test_apply_revalidation_disappearance.py::test_create_dependency_deleted_before_apply_refused[local-backend]
+FAILED tests/integration/test_apply_revalidation_disappearance.py::test_create_dependency_deleted_before_apply_refused[sqlite-backend]
+FAILED tests/integration/test_apply_revalidation_disappearance.py::test_update_dependency_deleted_before_apply_refused[local-backend]
+FAILED tests/integration/test_apply_revalidation_disappearance.py::test_update_dependency_deleted_before_apply_refused[sqlite-backend]
+============================== 4 failed in 0.15s ===============================
+```
+Failure anchor (all four identical — the disappearance refusal is simply gone; apply of a stale-dep proposal now SUCCEEDS and writes):
+```
+E       Failed: DID NOT RAISE ServiceError
+```
+
+Restore proof + sanity: porcelain shows only ` M specs/003-boxer-hardening/runs.jsonl`; sanity re-run of the same 4 ids after rebuild: `============================== 4 passed in 0.14s ==============================`.
+
+**§probe-e — remove FR-013 restore dependency validation incl. parse-fail branch ⇒ BOTH SC-014 variant tests red.** Locus: `_prepare_restore` steps 5+6 (strict structural-parse refusal AND in-scope existence resolution) replaced with a tolerant no-refusal extraction; steps 1–4 and step 7 untouched, so the ONLY removed behavior is the named FR-013 dependency validation. Mapped set = both SC-014 variant modules IN FULL (T040 base ×3 + T041 unparseable ×3, each dual-backend = 12 nodes; every node in these modules rides a must-refuse gate).
+
+Mutation diff (verbatim, base blob b69d9c7):
+```diff
+diff --git a/src/mcp_skills/service.py b/src/mcp_skills/service.py
+index b69d9c7..0bdb407 100644
+--- a/src/mcp_skills/service.py
++++ b/src/mcp_skills/service.py
+@@ -1269,29 +1269,15 @@ class SkillsService:
+                 f"(content_sha256) — byte verification skipped with warning per "
+                 f"spec A6; all presence/state/dependency/integrity checks still applied")
+ 
+-        # Step 5 — strict structural parse of the archived depends_on (D-14 probe).
++        # [T058 probe e] FR-013 restore dependency validation REMOVED — steps 5+6
++        # (strict structural parse refusal AND in-scope existence resolution) are
++        # gone: tolerant extraction, no refusals; the un-hardened "declarations
++        # evaporate" shape returns. Steps 1–4 and 7 untouched.
+         declared = "depends_on" in fm
+         try:
+-            deps = self._strict_deps(content)
+-        except ValueError as exc:
+-            raise ServiceError(
+-                "DEPENDENCY_UNRESOLVED",
+-                f"restore ingestion of {scope}/{slug!r} (archive {key!r}): the "
+-                f"archived 'depends_on' field fails strict structural parse — {exc}. "
+-                f"Refusing fail-closed rather than dropping or ignoring the "
+-                f"declarations; a failed parse yields no resolvable entries."
+-            ) from exc
+-
+-        # Step 6 — in-scope existence resolution of every entry (no exemption:
+-        # newly declared by definition, §1-C5; runs regardless of digest presence).
+-        missing = self._unresolved_ids(scope, deps)
+-        if missing:
+-            raise ServiceError(
+-                "DEPENDENCY_UNRESOLVED",
+-                f"restore of {scope}/{slug!r} re-ingests depends_on id(s) that do "
+-                f"not exist in scope {scope!r}: {', '.join(missing)}. Repair by "
+-                f"creating the missing skill first, or restore an archive whose "
+-                f"declarations all resolve.")
++            deps = extract_depends_on(parsed)
++        except ValueError:
++            deps = []
+ 
+         # Step 7 — create-side validator-family re-run (§C5 i-b) on the raw parsed
+         # payload face: degraded values fail here; nothing in this path coerces.
+```
+
+Mapped run (12 nodes collected, ALL RED):
+```
+collected 12 items
+FAILED tests/integration/test_restore_dangling_dependencies.py::test_dangling_dependency_refused_naming_each_id[local-backend]
+FAILED tests/integration/test_restore_dangling_dependencies.py::test_dangling_dependency_refused_naming_each_id[sqlite-backend]
+FAILED tests/integration/test_restore_dangling_dependencies.py::test_legacy_no_digest_dangling_refused_identically[local-backend]
+FAILED tests/integration/test_restore_dangling_dependencies.py::test_legacy_no_digest_dangling_refused_identically[sqlite-backend]
+FAILED tests/integration/test_restore_dangling_dependencies.py::test_digest_presence_never_changes_refusal_observation[local-backend]
+FAILED tests/integration/test_restore_dangling_dependencies.py::test_digest_presence_never_changes_refusal_observation[sqlite-backend]
+FAILED tests/integration/test_restore_unparseable_archive.py::test_non_list_depends_on_refused_naming_defect[local-backend]
+FAILED tests/integration/test_restore_unparseable_archive.py::test_non_list_depends_on_refused_naming_defect[sqlite-backend]
+FAILED tests/integration/test_restore_unparseable_archive.py::test_non_string_entry_refused_naming_defect[local-backend]
+FAILED tests/integration/test_restore_unparseable_archive.py::test_non_string_entry_refused_naming_defect[sqlite-backend]
+FAILED tests/integration/test_restore_unparseable_archive.py::test_invalid_slug_entry_refused_naming_defect[local-backend]
+FAILED tests/integration/test_restore_unparseable_archive.py::test_invalid_slug_entry_refused_naming_defect[sqlite-backend]
+============================== 12 failed in 0.33s ==============================
+```
+Failure anchors — TWO observed shapes, both disclosed honestly (zero mapped green either way):
+
+T040 legs (base variant; structurally-valid ghost deps sail through the removed checks and the restore goes LIVE into the module's must-refuse gate — exactly the "removal lands every leg in this branch" prediction recorded at tests/integration/test_restore_unparseable_archive.py:609 / test_restore_dangling_dependencies.py:540–555):
+```
+E           Failed: dangling-dependency restore (digest-bearing seed; SC-014 base variant / §5 step 6): apply MUST be refused inside the serialization boundary with DEPENDENCY_UNRESOLVED naming EACH unresolvable id and write nothing (FR-013 restore-dependency clause / SC-014), but it SUCCEEDED with result={'ok': True, 'scope': 'global', 'skill_id': 'e-skill', 'version': 2, …}
+tests/integration/test_restore_dangling_dependencies.py:551: Failed
+```
+
+T041 legs (unparseable variant; the parse-fail refusal branch is gone, so structurally-broken `depends_on` no longer surfaces as the pinned dependency-family code — it falls through to step-7's create-side validator family and the verbatim-code assertion fires. SC-014 pins the ROUTING (`DEPENDENCY_UNRESOLVED`, kept separate from `RESTORE_REJECTED`), so these are red precisely because FR-013's validation was removed):
+```
+E       AssertionError: unparseable-archive restore (non-list form; §5 step 5 seam): expected verbatim code 'DEPENDENCY_UNRESOLVED' — catalog §1.2 placement bullet scopes ALL restore dependency refusals to this single shared identifier, … got 'RESTORE_REJECTED': restore integrity check failed (create-side validator re-run) for global/'e-skill': frontmatter 'depends_on' must be a list of skill ids
+```
+(the non-str-entry and invalid-slug forms fail identically with their own step-7 messages — `entries must be strings` / `entry 'BAD_SLUG_X' is not a valid skill id` — same code-mismatch anchor at `_assert_dep_refusal`.)
+
+Restore proof + sanity: porcelain shows only ` M specs/003-boxer-hardening/runs.jsonl`; sanity re-run of both full modules after rebuild (12 ids): `============================== 12 passed in 0.23s ==============================`.
+
+**§probe-f — reintroduce silent-skip of unparseable candidates ⇒ BOTH SC-011 paths red.** Locus: `_dependents_blocking` — both fail-closed collection branches (`except ValueError:` append + degraded-declaring-block append) reduced to plain `continue`. This ONE helper is the scan behind BOTH recomputation paths named by FR-001/FR-002 (propose-time `_propose_delete` and the apply-time ACTION_DELETE boundary re-check), so the recipe's "EITHER recomputation path" is satisfied by construction — both were silent-skipping simultaneously, which is exactly what turns path A AND path B red.
+
+Mutation diff (verbatim, base blob b69d9c7):
+```diff
+diff --git a/src/mcp_skills/service.py b/src/mcp_skills/service.py
+index b69d9c7..3056c02 100644
+--- a/src/mcp_skills/service.py
++++ b/src/mcp_skills/service.py
+@@ -933,10 +933,10 @@ class SkillsService:
+             try:
+                 deps = self._strict_deps(row.content)
+             except ValueError:
+-                unparseable.append(sid)   # fail-closed (§4 probe failure)
++                # [T058 probe f] fail-closed REMOVED — silent-skip reintroduced.
+                 continue
+             if not deps and "depends_on" in (row.content or ""):
+-                unparseable.append(sid)   # degraded parse of a declaring block
++                # [T058 probe f] degraded-parse fail-closed REMOVED — skipped too.
+                 continue
+             if target_id in deps:
+                 dependents.append(sid)
+```
+
+Mapped run (12 nodes collected, ALL RED — path A ordinary + path B forced, propose-side AND apply-side, both D-14 seed shapes, both backends):
+```
+collected 12 items
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_ordinary_delete_refused_when_unparseable_candidate_present[local-backend-corrupt-fm]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_ordinary_delete_refused_when_unparseable_candidate_present[local-backend-nonlist-deps]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_ordinary_delete_refused_when_unparseable_candidate_present[sqlite-backend-corrupt-fm]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_ordinary_delete_refused_when_unparseable_candidate_present[sqlite-backend-nonlist-deps]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_ordinary_apply_refused_when_dependent_appears_unparseable[local-backend]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_ordinary_apply_refused_when_dependent_appears_unparseable[sqlite-backend]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_forced_delete_fails_closed_on_unparseable_candidate[local-backend-corrupt-fm]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_forced_delete_fails_closed_on_unparseable_candidate[local-backend-nonlist-deps]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_forced_delete_fails_closed_on_unparseable_candidate[sqlite-backend-corrupt-fm]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_forced_delete_fails_closed_on_unparseable_candidate[sqlite-backend-nonlist-deps]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_forced_delete_refused_at_apply_when_candidate_unparseable[local-backend]
+FAILED tests/integration/test_failclosed_dependent_scan.py::test_forced_delete_refused_at_apply_when_candidate_unparseable[sqlite-backend]
+============================== 12 failed in 0.17s ==============================
+```
+Failure anchor (all twelve identical — every SC-011 refusal, unforced AND forced, propose-side AND apply-side, is gone):
+```
+E       Failed: DID NOT RAISE ServiceError
+```
+
+Restore proof + sanity: porcelain shows only ` M specs/003-boxer-hardening/runs.jsonl`; sanity re-run of the same 12 ids after rebuild: `============================== 12 passed in 0.13s ==============================`. The unmapped over-blocking control (`test_clean_scope_delete_unaffected`, SC-002 spirit — not an SC-011 member) stays green under this mutation by design and was re-proven in the closing full-suite run below.
+
+**Round summary + attestations.** Six probes → six RED mapped sets (2+2+4+4+12+12 = 36 node-failures across the round), ZERO falsifiability failures — no mapped test stayed green under its removal, so quickstart §8's acceptance condition ("A gate that stays green under any removal is not this feature's acceptance") is satisfied in full. Post-restore porcelain after EVERY probe: only ` M specs/003-boxer-hardening/runs.jsonl` (orchestrator-owned baseline; untouched/unstaged throughout) — i.e., empty of all probe residue, with each mapped set re-proven green after restore before the next mutation began. **Zero probe mutations in any commit**: HEAD remained 98107c8 through the entire round (`git log --oneline -1`), nothing was ever staged (`git diff --cached --stat` empty at handoff), and `git grep "T058 probe" HEAD -- src/` returns zero hits — no mutation marker exists anywhere in committed history; every diff above survives only as recorded text here. **Full-suite close** (after all restores, tree content-wise ≡ HEAD): `make test` → exit 0 with progress-line tally {'.': 640, 's': 7} total 647 ⇒ **640P/0F/7S**, identical to the pre-probe precondition run — no probe residue anywhere in src/ or tests/. (Summary-line note per Implement record §(6): `make test`'s double-quiet invocation suppresses pytest's trailing summary under this toolchain; exit code + progress tally are the carried verdict, and every scoped probe run above prints its verbatim summary line.)
 
 **§NFR-003 Review checklist (T059)**:
 - [ ] No new write path outside propose → full-diff → consent → apply (loci reviewed: _)
