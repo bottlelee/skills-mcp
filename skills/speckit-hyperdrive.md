@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 11
+version: 12
 created: '2026-12-23T10:31:14.488138+00:00'
-updated: '2026-12-26T21:48:10.266112+00:00'
+updated: '2026-12-27T14:03:27.727225+00:00'
 name: speckit-hyperdrive
 description: Spec Kit 全工作流編排器——串聯 specify→plan→tasks→implement，每階段產物交由 speckit-boxer 對抗驗證、speckit-triage 裁決回退；所有執行 dispatch 給 subagent 並按需注入 constitution.md，全程記錄 runs/open-questions 台賬供覆盤。觸發：用戶調用 speckit-hyperdrive，或輸入含魔法詞 HYPERDRIVE / HYPERDRIVE ON（進全自動模式）；HYPERDRIVE OFF 退出自動模式。
 tags:
@@ -46,6 +46,8 @@ depends_on:
 11. **工作目錄紀律**：所有 dispatch 的 subagent 與 orchestrator 自身均將 workdir 鎖定為當前工作目錄——未經用戶明確允許，不可跳出該目錄（讀寫、執行皆受限）；臨時檔案與中間產物一律建在 `<workdir>/.tmp` 下，不使用系統層級臨時目錄（如 /tmp）。
 12. **完成判定契約**（不以自報為準）：任務是否完成，不得僅以 subagent 自報為準。三層——(a) 證據契約：宣稱完成前，報告必須附可復驗證據——所執行命令原文＋關鍵輸出行＋changed files 與行號錨點；RED-first 任務必附改動前的失敗證據，不接受只說 "all green"。(b) 機械核驗：orchestrator 逐任務獨立核對產物/錨點存在性（grep/md5 類機械操作不算親手產出），不合格即重派記 round+1。(c) 批次級獨立復跑：implement 每批 commit 前 dispatch 一個 verifier subagent 實跑該批全部相關測試——綠了才寫 runs.jsonl `status=ok`、才落規則 7 的 commit；紅了不 commit，帶 findings 重派。「自報完成但復驗失敗」按批次向 `speckit-triage` 登録指紋，同一模式第三次出現即三振出局請示用戶（不屬規則 3 豁免項）。
 
+13. **Prompt 改進落點紀律**：覆盤與 gate findings 產出的 `prompt_fix_candidate`、以及由它們派生的任何流程/prompt 改進，一律落到技能層——優先補充進本 skill 或相關技能（speckit-boxer / speckit-triage / speckit-precheck / speckit-summary 等）的條款，經 MCP `propose_skill_change` → 用戶同意 → `apply_skill_change` 兩階段寫入。**禁止修改 Spec Kit 官方文件**（`.opencode/commands/speckit-*.md`、`.specify/` 下的模板/腳本/memory）——這些由上游版本升級託管，本地改動會被升級覆蓋；orchestrator 對官方資產只讀不寫。改進確需觸及上游行為時，在 open-questions 記一條外部建議（origin.category=requirement-gap，resolution 註明 out-of-repo），不在本倉實作。
+
 ## 台賬格式（每行一個 JSON）
 
 runs.jsonl 示例（回填後）：
@@ -69,7 +71,7 @@ open-questions.jsonl 示例：
 3. **Plan**：dispatch subagent 執行 /speckit.plan 產出 plan.md → `speckit-boxer` 驗證（參照物＝spec.md，嚴格對齊；偏離 spec 即 finding）。
 4. **Tasks**：dispatch subagent 執行 /speckit.tasks 產出 tasks.md → `speckit-boxer` 驗證（參照物＝plan.md：任務可溯源、覆蓋完整、無憑空新增）。
 5. **Implement**：tasks 通過後按 tasks.md 拆解，**一個 task 指派一個 subagent**——每個任務由專屬 subagent 單獨執行（禁止同一 subagent 串行領取多個任務），依全局規則 2 的並行上限分批派發；每個任務 dispatch 前在 runs.jsonl 獨立記一行 run，anchor 寫入任務編號（Txx）與名稱。subagent prompt 註明：只執行 /speckit.implement 中該單一任務的流程、遵守全局規則 8 證據紀律、規則 10 驗收紀律（不得調整驗收條件繞過測試）與規則 12 完成判定契約（完成須附可復驗證據，任務級核驗與批次級復跑見該條）、完成後按全局規則 7 commit。全部任務完成 → `speckit-boxer` 終驗（參照物＝spec.md / plan.md / tasks.md + constitution 合規條款），依全局規則 6 裁決契約路由。
-6. **收尾**：驗收不合格 → triage 裁決回退到哪一步（strike 計數繼續累计）；通過或用戶接納遺留問題後，回填 precheck 承諾的 AGENTS.md / README.md 內容，輸出產物清單 + 已知問題 + strike 史，並 record_skill_run。完成判據追加：覆盤物料齊備——`runs.jsonl`、`open-questions.jsonl`、`triage-log.md` 均存在且非空，且 runs.jsonl 無 `status=running` 殘留（有則先做最後一次批量回填）；隨後提示用戶可調用 `speckit-summary` 做 feature 覆盤審計。
+6. **收尾**：驗收不合格 → triage 裁決回退到哪一步（strike 計數繼續累计）；通過或用戶接納遺留問題後，回填 precheck 承諾的 AGENTS.md / README.md 內容，輸出產物清單 + 已知問題 + strike 史，並 record_skill_run。完成判據追加：覆盤物料齊備——`runs.jsonl`、`open-questions.jsonl`、`triage-log.md` 均存在且非空，且 runs.jsonl 無 `status=running` 殘留（有則先做最後一次批量回填）；隨後提示用戶可調用 `speckit-summary` 做 feature 覆盤審計。覆盤產出的 prompt 改進清單（OQ `prompt_fix_candidate` 與 summary Action Items）按全局規則 13 落點處置——寫入技能層，不改官方 speckit 文件。
 
 ## 常見陷阱 / 例外處理
 
