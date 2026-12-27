@@ -53,7 +53,7 @@
 <h2>③ Open Questions 分析</h2>
 <table>
 <tr><th>类别（origin.category）</th><th>条数</th><th>OQ</th><th>根因模式 → prompt 改进（可直接粘用）</th></tr>
-<tr><td>tech-choice（技术方案选型）</td><td>5</td><td>OQ-003/004/006/009/010</td><td rowspan="2">specify 输入给了「做什么」但没给「边界语义钉死到什么程度」。改进：在 speckit.specify 的 prompt/模板加默认契约——<i>「每条 FR 必须同时给出：拒绝类错误码、双 backend 行为、以及至少一个负样本；缺一项即在 Assumptions 显式声明缺失并转为 OQ」</i>。</td></tr>
+<tr><td>tech-choice（技术方案选型）</td><td>5</td><td>OQ-003/004/006/009/010</td><td rowspan="2">specify 输入给了「做什么」但没给「边界语义钉死到什么程度」。改进（落点＝hyperdrive 技能补充条款，<b>不改官方命令文件</b>——受版本升级覆盖）：orchestrator 派发 specify 时注入默认契约——<i>「每条 FR 必须同时给出：拒绝类错误码、双 backend 行为、以及至少一个负样本；缺一项即在 Assumptions 显式声明缺失并转为 OQ」</i>。</td></tr>
 <tr><td>requirement-gap（需求缺口）</td><td>4</td><td>OQ-001/005/007/008</td></tr>
 <tr><td>missing-default（默认值缺失）</td><td>2</td><td>OQ-002/011</td><td>新旋钮/量测口径无缺省约定。改进：plan 模板加「每个新增 env knob 必须带默认值＋=0/=off 的精确语义」检查行。</td></tr>
 <tr><td>acceptance-adjustment（验收调整）</td><td>1</td><td>OQ-012（T044 HALT 裁决）</td><td>规则 10 委派通道按设计工作，无需改 prompt——记录为正面样本。</td></tr>
@@ -77,13 +77,14 @@
 </ul>
 
 <h2>⑥ Action Items</h2>
+<p class="meta">路由规则（用户裁定 2026-12-27）：prompt/流程改进<b>一律落技能层</b>（speckit-hyperdrive 等关联技能的补充条款，经 MCP propose→consent→apply 两阶段写入），<b>禁止改 Spec Kit 官方文件</b>（<code>.opencode/commands/speckit-*.md</code>、<code>.specify/</code> 模板与脚本）——那些由版本升级托管，本地改动会被覆盖。</p>
 <table>
 <tr><th>#</th><th>建议</th><th>owner（落到哪）</th><th>预期效果</th><th>可验证判据</th></tr>
 <tr><td>1</td><td>修复 metrics 回填链路：查清 subagent 会话为何不在本地 opencode.db，或在 hyperdrive 规则 5 里明文接受该缺口并停派 metrics 查询</td><td>opencode-session-metrics skill ＋ speckit-hyperdrive 规则 5</td><td>下次 run 的 tokens/duration 覆盖率回升，或明确不再空跑</td><td>下一次 feature 的第一次批量回填：要么回填成功，要么 state 里有一条明确的「已知缺口」裁決记录</td></tr>
 <tr><td>2</td><td>Makefile <code>test:</code> 去掉一层 <code>-q</code>（或加 <code>-ra</code>），让交付 gate 永远打印 summary 行</td><td>本仓 Makefile（backlog process-obs #2）</td><td>T062 类 gate run 不再依赖进度字符普查兜底</td><td><code>make test</code> 输出尾部含 <code>N passed, M skipped</code> 字样</td></tr>
-<tr><td>3</td><td>specify prompt 加「FR 三件套」默认契约（错误码/双 backend/负样本）</td><td>speckit.specify 命令模板（③ 的改写文本可直接粘）</td><td>tech-choice＋requirement-gap 类 OQ 占比下降</td><td>下一 feature 的 open-questions.jsonl 同类条数 ≤ 本批一半，或每条缺口在 Assumptions 有显式声明</td></tr>
+<tr><td>3</td><td>specify 派发时注入「FR 三件套」默认契约（错误码/双 backend/负样本），作为 orchestrator 侧补充条款随任务下发，官方 specify 模板保持只读</td><td>global/speckit-hyperdrive 技能——新增「prompt 改进落点」规则＋specify dispatch 契约补充（③ 的改写文本可直接粘）</td><td>tech-choice＋requirement-gap 类 OQ 占比下降</td><td>下一 feature 的 open-questions.jsonl 同类条数 ≤ 本批一半，或每条缺口在 Assumptions 有显式声明</td></tr>
 <tr><td>4</td><td>SC-002 standing-rule-1 范围澄清：登记义务限定为 acceptance-reversal 类测试，另设「collateral repairs」清单</td><td>下一批的 tasks/contract 措辞（backlog process-obs #3）</td><td>台账口径与实践一致，reviewer 不再需要解释三处豁免</td><td>新 register 文本＋grep 验证无越界登记</td></tr>
-<tr><td>5</td><td>并行策略教训固化为默认：src-modifying task 一律串行独占；测试类并行仅在同 wave 文件不相交且带 unique tag 时允许</td><td>speckit-hyperdrive 规则 2 或 tasks 模板 Parallel 节</td><td>避免 W1 式整批 cancelled 重演</td><td>下批 state 的 Parallel Policy 章节无「回调/回退」记录，或仅在用户明示时启用并行</td></tr>
+<tr><td>5</td><td>并行策略教训固化为默认：src-modifying task 一律串行独占；测试类并行仅在同 wave 文件不相交且带 unique tag 时允许</td><td>global/speckit-hyperdrive 技能（规则 2 补充；官方 tasks 模板保持只读）</td><td>避免 W1 式整批 cancelled 重演</td><td>下批 state 的 Parallel Policy 章节无「回调/回退」记录，或仅在用户明示时启用并行</td></tr>
 </table>
 
 <h2>⑦ Ontology 推送记录</h2>
