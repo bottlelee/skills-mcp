@@ -7,6 +7,7 @@
 - boxer-accept（r080）：零 blocking；F1–F9 shipped-bytes 闭包＋fresh container spot re-run 62P/0F；M5/MO1/UV3 clean、三振未触发；constitution sweep clean；follow-up queue 十项全部 accepted-as-registered（无 hidden blocker）。
 - record_skill_run(success) 已记（global/speckit-hyperdrive）；runs.jsonl 80 行零 running 残留；open-questions 12 行全 resolved；triage-log 97.7KB。
 - **新登记 follow-up ⑩**：dead-code `_dependents_of`（service.py L892–918）M5-shaped 容错语义＋错误 doc pointer——下一批删除或修引用＋考虑 guard test。
+- **Follow-up backlog 已落盘**：`specs/FOLLOWUP-BACKLOG.md`（①–⑩＋process observations×3＋unverified×2，逐项 boxer r080 判決快照；用户指示只整理不开管道，启动时 HYPERDRIVE ON）。
 - **Follow-up queue 增补**：⑨spec.md L245 SC-001 header tag "[F1–F7]" vs 正文 "ALL 9" 不一致（T057 routed，cosmetic、boxer-accept 前 adjudication）。
 - **Follow-up batch carry-overs 新增**：⑦`docs/project-intro.html:610` 残留「端点 `0.0.0.0:9527`」旧声称（T053 routed，超边界未动）；⑧`make run` HOST-forwarding 有意不做（空值陷阱，record+注释已给 workaround——采纳现状即可）。
 - **Skill v10**：用户中途 reword 规则 9（「通俗易懂大白话」，e00bd8d）——纯文风修订，编排行为零变化；本报告口径已按新版执行。
