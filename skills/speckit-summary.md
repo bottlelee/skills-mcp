@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 2
+version: 3
 created: '2026-12-23T17:57:04.957599+00:00'
-updated: '2026-12-24T23:31:27.303614+00:00'
+updated: '2026-12-27T18:26:03.901328+00:00'
 name: speckit-summary
 description: Spec Kit feature 覆盤審計——聚合 feature-dir 的 runs.jsonl / open-questions.jsonl / triage-log.md 產出 retrospective.md（執行效率、OQ 根因聚類→prompt 改進清單、plan 設計準確度、action items），可選將可遷移教訓推送 ontology-mcp。speckit-hyperdrive 收尾後或用戶要求覆盤某 feature 時調用。
 tags:
@@ -10,6 +10,7 @@ tags:
 - retro
 - audit
 ---
+
 
 
 
@@ -33,10 +34,12 @@ tags:
 
 ## 常見陷阱 / 例外處理
 
-- tokens 字段缺失（stage-1 回填失敗的行）：效率分析以 duration 為準，表格標註覆蓋率，不靜默丟行。
+- tokens 字段缺失（opencode-session-metrics 查詢失敗、或源數據不落庫的行——如 cancelled dispatch 的 session）：效率分析以 duration/輪次/取消數為準，表格標註覆蓋率，不靜默丟行。「源限制」與「查詢失敗」性質不同要分開標記：前者是覆蓋率上限（本批實測 75/80），後者應先修查詢側再覆盤（2026-12 OpenCode session→session_v2 遷移使舊版 metrics skill 全批 not_found，即此類）。
 - OQ 樣本過少（<3 條）：不做聚類斷言，逐條敘述並註明樣本量不足，避免過度歸因。
+- ontology-mcp **batchId 語義**：一次 experience_record 調用只把「一條內容」綁定到一個 batchId——推送多條教訓須各自使用獨立 batchId（建議結尾加 -l1/-l2/-t1 類後綴）；同 id 重提交不同內容會以 batch_id_conflict 拒絕。被 rejected/conflict 的提交同樣持久佔用該 id（immutable history），修正後重試必須換新 id。
+- ontology-mcp **標籤解析**：tags/about 傳裸標籤可能因詞彙目錄中概念 prefLabel 為空而無法解析，被 label-resolution gate 整批拒絕。提交前先 ontology_search(kinds=["vocabulary_concept"]) 確認術語；必要時直接傳完整概念 IRI（如 https://onto.example.org/vocab/practice-areas#…）。不要自造標籤，也不要假設 search 回顯的 IRI 片段等於可解析 prefLabel。
 
 ## 禁止事項
 
-- 不改寫任何台賬或階段產物——覆盤只讀分析，唯一新產出是 retrospective.md。
+- 不改寫任何台賬或階段產物——覆盤只讀分析，唯一新產出是 retrospective.md。（用戶明示指示的獨立 bookkeeping 操作不屬本技能行為；若先於覆盤執行，在報告頭部如實披露兩者的順序與界線。）
 - 不向 ontology 推送密鑰、憑據或 feature-dir 之外的敏感路徑；sourceRefs 僅限 feature-dir 相對路徑。
