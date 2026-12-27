@@ -2,7 +2,7 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ T061 ✅（83467c9，verifier GREEN：独立复证 0.58.0＋自带探针 PASS）→ r078＝T062 dispatch 中**——进度 **61/62**。最后一棒＝**T062 SC-010 delivery gate（`make test` 全绿＝唯一交付判定）** → boxer-accept 终验（强制停点：GATE 路由＋用户 acceptance verdict）。**gate 基线＝640P/0F/7S @ 83467c9（collected 647）**。
+- current_stage: **▶ IMPLEMENT COMPLETE — T062 ✅（2bf8914，delivery gate GREEN ×双重独立确认）→ boxer-accept 终验中**——进度 **62/62**。**最终 gate＝`make test` exit 0 ＋ summary-form 640P/0F/7S @ 2bf8914**。boxer-accept＝强制停点：GATE PASS ⇒ 收尾（record_skill_run＋产物清单＋strike 史）后停用户 acceptance verdict；FAIL ⇒ findings 送 triage，回退裁決仍停请用户。
 - **Follow-up queue 增补**：⑨spec.md L245 SC-001 header tag "[F1–F7]" vs 正文 "ALL 9" 不一致（T057 routed，cosmetic、boxer-accept 前 adjudication）。
 - **Follow-up batch carry-overs 新增**：⑦`docs/project-intro.html:610` 残留「端点 `0.0.0.0:9527`」旧声称（T053 routed，超边界未动）；⑧`make run` HOST-forwarding 有意不做（空值陷阱，record+注释已给 workaround——采纳现状即可）。
 - **Skill v10**：用户中途 reword 规则 9（「通俗易懂大白话」，e00bd8d）——纯文风修订，编排行为零变化；本报告口径已按新版执行。
