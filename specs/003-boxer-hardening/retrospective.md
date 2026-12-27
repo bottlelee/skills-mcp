@@ -143,7 +143,7 @@
 | 4 | SC-002 standing-rule-1 范围澄清（acceptance-reversal vs collateral repairs） | 下批 tasks/contract 措辞（backlog process-obs #3） | 台账口径与实践一致 | 新 register 文本＋grep 无越界登记 | open |
 | 5 | 并行纪律固化为默认：src-modifying 一律串行独占；测试类仅 disjoint＋unique tag 时可并行 | global/speckit-hyperdrive（规则补充；教训已存 ontology l2b） | W1 式整批 cancelled 不重演 | 下批 state Parallel Policy 无「回调/回退」记录，或仅用户明示时启用 | open |
 | 6 | **（新）** token 黑洞防御：byte-fidelity fixture 校验收割类 task 的 dispatch prompt 带上下文预算（分片读、禁止全文件反复重读）；r032/T031 input 841K＝全批 12.5% 为实证基线 | global/speckit-hyperdrive dispatch 条款 | implement 长尾削峰 | 下一 feature 台账无单 implement run input >500K，或有显式预算声明记录其超限 | open |
-| 7 | **（新）** speckit-summary 自身文档漂移微修：陷阱节仍引用旧脚本名「stage-1」（已更名「查询会话指标」）；§4 可补记本次实测的 ontology-mcp 服务端语义（一 batchId 一记录、tag 须用可解析 IRI——prefLabel 为空时裸标签会被 label-resolution gate 拒绝） | global/speckit-summary（propose→apply） | 下次覆盤不再踩同样的 gate 拒绝与命名困惑 | skill 版本 +1，两处文本落地 | open |
+| 7 | **（新）** speckit-summary 自身文档漂移微修：陷阱节仍引用旧脚本名「stage-1」（已更名「查询会话指标」）；§4 可补记本次实测的 ontology-mcp 服务端语义（一 batchId 一记录、tag 须用可解析 IRI——prefLabel 为空时裸标签会被 label-resolution gate 拒绝） | global/speckit-summary（propose→apply） | 下次覆盤不再踩同样的 gate 拒绝与命名困惑 | skill 版本 +1，两处文本落地 | ✅ **DONE 2026-12-28**：v3 applied（prop-20261227-182603-0e263e59e50f；首版含单字漂移已作废重发，逆变换证明零非计划变更），repo 镜像同步 @ 37e8fc2 |
 
 ## ⑦ Ontology 推送记录
 
