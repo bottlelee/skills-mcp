@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,12 @@ from .store import make_backend
 
 HERE = Path(__file__).parent
 TEMPLATE_PATH = HERE.parent / "templates" / "skill.md"
+
+# FR-022/D-09 (§2.2 containment): diagnostics for unexpected internal failures go to
+# this log stream ONLY — never into any caller-visible field, and (Constitution III)
+# never into the append-only jsonl ledgers either. Default propagation reaches the
+# application's root logging configuration; nothing in this package disables it.
+_LOGGER = logging.getLogger(__name__)
 
 INSTRUCTIONS = """本服務是 agent 的可復用技能（SOP）庫，分兩個 scope：`global`（跨專案通用）與 `project`（僅當前專案）。
 
@@ -77,14 +84,29 @@ def _md_cell(value) -> str:
 
 
 def _wrap(fn):
-    """Wrap a service fn so ServiceError -> JSON + isError, else JSON + ok."""
+    """Wrap a service fn so ServiceError -> JSON + isError, else JSON + ok.
+
+    FR-022/D-09 (§2.2 containment): the BLANKET branch (unexpected exceptions only)
+    keeps diagnostics server-side — full traceback via :meth:`logging.Logger.exception`
+    on this module's logger — and returns a genericized envelope carrying at most the
+    exception-type token plus fixed suppressed-details wording (code string stays
+    ``INTERNAL_ERROR``, A8). Typed paths are untouched: ServiceError subclasses map
+    through :func:`_fail` with their own codes/wordings exactly as before, and T055's
+    boundary refusals ride the same typed helper — containment applies ONLY where an
+    unexpected exception would otherwise escape to callers.
+    """
     def wrapper(*args, **kwargs):
         try:
             return _ok(fn(*args, **kwargs))
         except ServiceError as e:
             return _fail(e.code, e.message)
-        except Exception as e:  # noqa: BLE001
-            return _fail("INTERNAL_ERROR", f"{type(e).__name__}: {e}")
+        except Exception as e:  # noqa: BLE001 — FR-022/D-09 blanket containment below
+            _LOGGER.exception("unhandled internal error in tool %r",
+                              getattr(fn, "__name__", "?"))
+            return _fail(
+                "INTERNAL_ERROR",
+                f"{type(e).__name__} (internal details suppressed; see server logs)",
+            )
     wrapper.__name__ = getattr(fn, "__name__", "tool")
     wrapper.__doc__ = getattr(fn, "__doc__", None)
     return wrapper
