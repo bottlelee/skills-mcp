@@ -2,7 +2,7 @@
 
 - mode: HYPERDRIVE ON（全自动；三振出局与 boxer-accept 终验仍停请用户）
 - branch: 003-boxer-hardening（自 master@3d08a5f+33b5a85 切出）
-- current_stage: **▶ T057 ✅（721bcfe，verifier GREEN：9/9 零孤儿＋幻影抽查过）→ r070＝T058 dispatch 中**——进度 **57/62**。**gate 基线＝640P/0F/7S @ 721bcfe（collected 647）**。后续：**T058 probe round＝绝对 solo（进行中，mutation 永不入 commit）** → T059 NFR-003 review → T060 parity sweep → T061 uvicorn floor → T062 final `make test` gate → boxer-accept（强制停点）。
+- current_stage: **▶ T058 ✅（a3c32cc，verifier GREEN：probe (d) 独立再现 RED-exact＋还原 image byte-identical）→ r072＝T059 dispatch 中**——进度 **58/62**。Probe round 全账：六探针全红、零可证伪性失败、mutation 零入史。**gate 基线＝640P/0F/7S @ a3c32cc（collected 647）**。后续：T059 NFR-003 review → T060 parity sweep＋quickstart walk → T061 uvicorn floor → **T062 final `make test` gate** → boxer-accept（强制停点）。
 - **Follow-up queue 增补**：⑨spec.md L245 SC-001 header tag "[F1–F7]" vs 正文 "ALL 9" 不一致（T057 routed，cosmetic、boxer-accept 前 adjudication）。
 - **Follow-up batch carry-overs 新增**：⑦`docs/project-intro.html:610` 残留「端点 `0.0.0.0:9527`」旧声称（T053 routed，超边界未动）；⑧`make run` HOST-forwarding 有意不做（空值陷阱，record+注释已给 workaround——采纳现状即可）。
 - **Skill v10**：用户中途 reword 规则 9（「通俗易懂大白话」，e00bd8d）——纯文风修订，编排行为零变化；本报告口径已按新版执行。
