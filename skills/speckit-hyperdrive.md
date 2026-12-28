@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 12
+version: 13
 created: '2026-12-23T10:31:14.488138+00:00'
-updated: '2026-12-27T14:03:27.727225+00:00'
+updated: '2026-12-27T23:53:34.023006+00:00'
 name: speckit-hyperdrive
 description: Spec Kit 全工作流編排器——串聯 specify→plan→tasks→implement，每階段產物交由 speckit-boxer 對抗驗證、speckit-triage 裁決回退；所有執行 dispatch 給 subagent 並按需注入 constitution.md，全程記錄 runs/open-questions 台賬供覆盤。觸發：用戶調用 speckit-hyperdrive，或輸入含魔法詞 HYPERDRIVE / HYPERDRIVE ON（進全自動模式）；HYPERDRIVE OFF 退出自動模式。
 tags:
@@ -37,7 +37,8 @@ depends_on:
 2. **並行上限**：默認隊列深度 1（同一時刻只跑一個 subagent）；僅當用戶明示最大並行數 N>1 時按批 dispatch。
 3. **HYPERDRIVE 模式**：默認 OFF。ON → open questions 一律採納建議項、不停下等確認；OFF/未給 → 每階段 gate 停下等用戶批准。魔法詞可在流程中隨時發送，OFF 自下一個 gate 起生效。全自動不豁免「三振出局」與終驗失敗回退裁決——這兩處仍必須停下來請示用戶；唯「驗收條件調整審查」是用戶指定的委派項，見規則 10。
 4. **狀態台賬**：維護 `<feature-dir>/hyperdrive-state.md`（當前階段、模式、各階段輪次），供斷點續跑與覆盤。
-5. **記錄紀律**：每次 dispatch subagent 前，向 `<feature-dir>/runs.jsonl` append 一行骨架（run_id/stage/skill/started_at/anchor/round，status=running，session_id 於 dispatch 返回後補記）——骨架行必須就地同步寫入，不可外包或緩衝。機械數據回填改**批量模式**：每個 gate 通過時（裁決後、規則 7 commit 前執行）與每個 implement 任務批次邊界，批量 dispatch 一個 metrics subagent 按附件腳本查詢該批全部待回填 running 行的 sessionID，統一回填 ended_at/status/tokens；中間過程只 append 新行、不逐 run 回填。單 id 失敗僅該行記 null + notes 註明原因，不阻塞其他行與整批。收尾前做最後一次批量回填，確保 runs.jsonl 無 `status=running` 殘留。任何 open question 產生時（clarify、gate 詢問、subagent 回報），**必須就地立即**向 `<feature-dir>/open-questions.jsonl` append 一條結構化記錄，`prompt_fix_candidate` 為必填——語義記錄由事發當下的上下文持有者產出，不等批量邊界。兩個台賬均 append-only；回填僅限補全自己剛寫入的 running 行。
+5. **記錄紀律**：每次 dispatch subagent 前，向 `<feature-dir>/runs.jsonl` append 一行骨架（run_id/stage/skill/started_at/anchor/round，status=running，session_id 於 dispatch 返回後補記）——骨架行必須就地同步寫入，不可外包或緩衝。
+   **會話命名**：dispatch 返回 sessionID 的同一時刻（與台賬補記並行），rename 該 subagent 的會話標題為 `{run_id}·{stage}`；implement 階段的任務另附任務編號與簡名（例：`r041·implement/T023-restore-seed`）。Rename 機制：`opencode api session.update --param sessionID=<session_id> -d '{"title":"…"}'`。命名約定——只編碼身份、不編碼狀態：欄位與 runs.jsonl 的 run_id/stage/anchor 一一對應、可雙向互查；標題控制在 50 字元內（TUI 依 50 截斷顯示）。rename 失敗時該行記 null + notes 註明原因，不阻塞 dispatch 與後續流程（同批量回填的降級模式）。機械數據回填改**批量模式**：每個 gate 通過時（裁決後、規則 7 commit 前執行）與每個 implement 任務批次邊界，批量 dispatch 一個 metrics subagent 按附件腳本查詢該批全部待回填 running 行的 sessionID，統一回填 ended_at/status/tokens；中間過程只 append 新行、不逐 run 回填。單 id 失敗僅該行記 null + notes 註明原因，不阻塞其他行與整批。收尾前做最後一次批量回填，確保 runs.jsonl 無 `status=running` 殘留。任何 open question 產生時（clarify、gate 詢問、subagent 回報），**必須就地立即**向 `<feature-dir>/open-questions.jsonl` append 一條結構化記錄，`prompt_fix_candidate` 為必填——語義記錄由事發當下的上下文持有者產出，不等批量邊界。兩個台賬均 append-only；回填僅限補全自己剛寫入的 running 行。
 6. **對抗裁決契約**：每階段產物由 dispatch 的 `speckit-boxer` 驗證；其報告末行的 `GATE: PASS` 或 `GATE: FAIL (<n> blocking)` 是唯一的二元路由依據——PASS 才推進，非阻塞項寫進該 run 的 anchor；FAIL 則全部 findings 送 `speckit-triage` 處置，orchestrator 不自行二次裁量。
 7. **git 檢查點**：每個階段 gate 通過、推進下一階段前，將當前產物與台賬按 `speckit-git` MEMORY 規範落成一個 commit——由被 dispatch 的 subagent 隨任務執行（prompt 中註明），orchestrator 只在新 gate 處核驗 commit 存在；implement 每個任務批次一個 commit。
 8. **證據紀律**：禁止幻想自證——任何作為推進或裁決依據的結論，必須有可信來源佐證（官方文檔、官方 repo、最佳實踐文章）；证据不足先做 research（檢索官方文档/官方仓库/可信来源），把來源鏈接記入該 run 的 anchor 或 notes；無法驗證的猜測只標記為假設，不得作為 gate 路由依據。
