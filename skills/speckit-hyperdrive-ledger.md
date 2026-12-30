@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 2
+version: 3
 created: '2026-12-30T16:46:28.148749+00:00'
-updated: '2026-12-30T16:54:58.089048+00:00'
+updated: '2026-12-30T17:14:05.834695+00:00'
 name: speckit-hyperdrive-ledger
 description: speckit-hyperdrive 的台賬格式契約與指標記錄機制——需要 append 或重放 events.jsonl／open-questions.jsonl、rename subagent 會話（會話命名）、批量 metrics 回填、重建 run 最終態（fold 重放）、或遇到舊 runs.jsonl 時載入。事件 payload schema、枚舉與協議在此；編排政策（何時記、如何路由、如何裁決）一律以 speckit-hyperdrive 為準。
 tags:
@@ -12,6 +12,7 @@ tags:
 depends_on:
 - opencode-session-metrics
 ---
+
 
 
 
@@ -33,11 +34,11 @@ speckit-hyperdrive 的台賬格式契約與指標記錄機制。本 skill 只回
 
 | type | 寫入時機 | payload |
 |---|---|---|
-| `run_dispatched` | 每次 dispatch subagent 前（就地同步） | skill、task_id、round、anchor{artifacts,summary}、constitution_hash、skill_version |
+| `run_dispatched` | 每次 dispatch subagent 前（就地同步） | skill、task_id、round、anchor{artifacts,summary}、constitution_hash、skill_version、agent、model、blocked_by?（並行依賴閘：阻塞任務的 task_id 清單，無則省略） |
 | `session_bound` | dispatch 返回 sessionID 時 | session_id、named、title |
 | `state_transition` | 每次狀態機合法轉換 | from、to、trigger、evidence? |
 | `metrics_backfilled` | 批量回填每條 | session_id、ended_at、duration_s、tokens{input,output,reasoning,cache_read}、notes |
-| `commit_landed` | commit 核驗通過後 | sha/anchor |
+| `commit_landed` | commit 核驗通過後 | sha/anchor、integrate?（並行整合：{branch, integrated:true}，串行省略） |
 | `recovery_scan` | 恢復掃描時 | findings |
 | `ledger_migrated` | 舊格式 feature 首次建立事件時 | source、rows |
 

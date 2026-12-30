@@ -77,7 +77,7 @@
 | P3-03 | Agent 能力路由 | 根據任務類型選擇適合的模型 |
 | P3-04 | 執行成本分析 | 比較不同 Agent 配置的成本與品質 |
 | P3-05 | Skill Regression Testing | Skill 修改後自動執行回歸測試 |
-| P3-06 | MCP 工作流程整合 | 將 Dispatch、Gate、Metrics 封裝為 MCP Tools |
+| P3-06 | MCP 工作流程整合 | 將 Dispatch、Gate、Metrics 封裝為 MCP Tools（⚠️ 改動 server tool surface，须獨立走 Spec Kit 週期＋`make test`，非技能文本可落地——登記為獨立 feature 待辦） |
 | P3-07 | 審計報告生成 | 自動輸出完整 Feature 執行報告 |
 | P3-08 | Workflow 可視化 | 展示 DAG、執行狀態及失敗回退路徑 |
 
@@ -154,8 +154,9 @@ Phase 5：進階能力
 | 2026-12-30 | P1-04、P1-05 | triage v2→v3（Failure Category × Rollback Mapping 表、台賬第 5 欄、裁決報告帶 category）；hyperdrive v16→v17（Retry Policy：per-task 上限 3、階段級停止條件、gate-malformed 系統性 halt） |
 | 2026-12-31 | P1-03、P1-07、P1-08（＋P2-09 拆分） | **新建 speckit-hyperdrive-ledger v1**（台賬格式契約拆分：事件 schema／fold／命名／回填協議）；hyperdrive v17→v18（決策風險分級、constitution_hash、需求追溯＋映射閉合；正文 21023→17544 bytes，容量餘量恢复 ~2.9KB）；summary v4→v5（契約引用改指 ledger skill） |
 | 2026-12-31 | P2 全部收尾（01／02／04／05／06／07／08） | hyperdrive v18→v19（規則 16 Token Budget 三級預算＋超支明確策略、規則 2 衝突感知降並行＋DAG/worktree 前置註記、skill_version、state.md 內容契約＋接手核對、commit 帶 `{run_id}·{stage}`、步驟 1 precheck-json fail-closed 判據）；ledger v1→v2（run_dispatched schema＋skill_version）；precheck v2→v3（precheck-json 區塊＋欄位契約）；summary v5→v6（自動分析：fold 重放聚合＋建議綁定證據） |
+| 2026-12-31 | 默認並行 3＋P1-01／P1-02＋P3-01～05／07／08 | **新建 speckit-parallel-exec v1**（依賴閘 blocked_by、衝突檢查、worktree 生命週期、integrator 整合、merge 衝突路由、串行降級）；hyperdrive v19→v20（**默認 N=3**、規則 2 指向 parallel-exec、規則 11 worktree 豁免、規則 13 落點後回歸＝P3-05、新規則 17 Agent 能力路由＋agent/model 入賬＝P3-03）；ledger v2→v3（run_dispatched＋agent/model/blocked_by?、commit_landed＋integrate?）；boxer v4→v5（mutation probe＝P3-01、property-based probe＝P3-02，均於一次性副本執行守唯讀紀律）；summary v6→v7（配置成本×品質分析＝P3-04、審計附錄：全 run 清單＝P3-07＋mermaid workflow 圖＝P3-08） |
 
-**剩餘**：P1-01／P1-02（依原則一押後至啟用並行模式前；hyperdrive 規則 2 已顯式標註前置關係）、P3 全部。**P2 已全數完成**（P2-03 原已覆蓋、P2-09 隨拆分完成）。hyperdrive 正文 ~18.7KB／20.48KB（餘 ~1.8KB）——再吃緊時優先由 ledger skill 繼續承接格式類內容。
+**剩餘**：僅 **P3-06（MCP 工作流程整合）**——將 Dispatch／Gate／Metrics 封裝為 MCP Tools 改的是本倉 server 的 tool surface（`src/mcp_skills/`），按 Constitution Principle I 須走完整 Spec Kit 週期（specify→plan→tasks→implement）＋`make test` 容器門檻，無法以技能文本 propose 落地；登記為獨立 Spec Kit feature 待辦（建議編號接續 `specs/`）。**其余 30 項全部完成**（P0×6、P1×8、P2×9、P3×7）。注意：hyperdrive 正文已達 ~20.1KB／20.48KB（餘 ~350B），後續實質性條款一律由 parallel-exec／ledger／新技能承接，hyperdrive 只做指針與裁量。
 **設計取捨記錄**：P0-02 採純 ES 單軌（用戶裁決：倉庫尚新，雙軌冗餘是可接受的損失）；歷史 feature 目錄零侵入（summary 雙讀兜底＋lazy 遷移，不強制搬遷）。
 
 ---
