@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 2
+version: 3
 created: '2026-12-23T10:31:14.490627+00:00'
-updated: '2026-12-25T05:49:01.931859+00:00'
+updated: '2026-12-30T16:54:58.128572+00:00'
 name: speckit-precheck
 description: Spec Kit 工作流啟動前的前置檢查——git 管理、README.md/AGENTS.md、Spec Kit 初始化（含 .specify 超 15 天未更新時引導版本升級）、constitution.md 完備；任何一項不成立則載入並執行對應修復。供 speckit-hyperdrive 或用戶單點調用。
 tags:
@@ -11,6 +11,7 @@ tags:
 depends_on:
 - speckit-upgrade
 ---
+
 
 
 
@@ -32,7 +33,15 @@ depends_on:
 
 ## 輸出
 
-逐項 ✅/⚠️/❌ 清單報告。全部 ✅（或用戶明確推遲 ⚠️ 項）→ 向調用方回報「precheck 通過」；任何 ❌ 未解除 → 調用方不得進入 specify 階段。
+除逐項 ✅/⚠️/❌ 的人類可讀清單報告外，末尾附一個機械可判讀的 JSON 結果區塊（```precheck-json 圍欄，其後不得再有正文）：
+
+```precheck-json
+{"result":"pass","items":[{"id":"git","status":"pass","detail":"rev-parse --is-inside-work-tree = true","remediation":null},{"id":"docs-anchor","status":"pass","detail":"README.md、AGENTS.md 均存在","remediation":null},{"id":"specify-init","status":"warn","detail":".specify mtime 20 天，升級提示已送達","remediation":"載入 speckit-upgrade 執行升級（宜在 feature 間隙）"},{"id":"constitution","status":"pass","detail":"含 Core Principles 節","remediation":null}],"deferred":["specify-init"],"specify_age_days":20}
+```
+
+欄位契約：`result` ∈ pass | deferred | fail——`pass` ⇔ 全部 items 通過，或 ⚠️ 項經用戶明確推遲且列入 `deferred`；任何 item fail 且未解除 → `fail`。`items[].status` ∈ pass | warn | fail；`id` ∈ git | docs-anchor | specify-init | constitution。
+
+調用方以 JSON 區塊為唯一判據，**fail-closed**：區塊缺失、解析失敗、result 與 items 矛盾 → 視同 fail；任何 fail 未解除 → 調用方不得進入 specify 階段。
 
 ## 常見陷阱 / 例外處理
 

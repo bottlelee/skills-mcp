@@ -153,8 +153,9 @@ Phase 5：進階能力
 | 2026-12-30 | P0-02、P0-04、P0-05 | hyperdrive v15→v16（**純 Event Sourcing**：events.jsonl 唯一 run 台賬、run 狀態機、冪等與崩潰恢復、lazy 遷移；runs.jsonl 退役為只讀歷史）；summary v3→v4（events 重放／舊格式雙讀） |
 | 2026-12-30 | P1-04、P1-05 | triage v2→v3（Failure Category × Rollback Mapping 表、台賬第 5 欄、裁決報告帶 category）；hyperdrive v16→v17（Retry Policy：per-task 上限 3、階段級停止條件、gate-malformed 系統性 halt） |
 | 2026-12-31 | P1-03、P1-07、P1-08（＋P2-09 拆分） | **新建 speckit-hyperdrive-ledger v1**（台賬格式契約拆分：事件 schema／fold／命名／回填協議）；hyperdrive v17→v18（決策風險分級、constitution_hash、需求追溯＋映射閉合；正文 21023→17544 bytes，容量餘量恢复 ~2.9KB）；summary v4→v5（契約引用改指 ledger skill） |
+| 2026-12-31 | P2 全部收尾（01／02／04／05／06／07／08） | hyperdrive v18→v19（規則 16 Token Budget 三級預算＋超支明確策略、規則 2 衝突感知降並行＋DAG/worktree 前置註記、skill_version、state.md 內容契約＋接手核對、commit 帶 `{run_id}·{stage}`、步驟 1 precheck-json fail-closed 判據）；ledger v1→v2（run_dispatched schema＋skill_version）；precheck v2→v3（precheck-json 區塊＋欄位契約）；summary v5→v6（自動分析：fold 重放聚合＋建議綁定證據） |
 
-**剩餘**：P1-01／P1-02（依原則一押後至啟用並行模式前）、P2 其餘（P2-01／02／04／05／06／07／08）、P3 全部。P2-09 已隨本次拆分完成（hyperdrive 餘量充足；若再撞限，ledger skill 尚有承接空間）。
+**剩餘**：P1-01／P1-02（依原則一押後至啟用並行模式前；hyperdrive 規則 2 已顯式標註前置關係）、P3 全部。**P2 已全數完成**（P2-03 原已覆蓋、P2-09 隨拆分完成）。hyperdrive 正文 ~18.7KB／20.48KB（餘 ~1.8KB）——再吃緊時優先由 ledger skill 繼續承接格式類內容。
 **設計取捨記錄**：P0-02 採純 ES 單軌（用戶裁決：倉庫尚新，雙軌冗餘是可接受的損失）；歷史 feature 目錄零侵入（summary 雙讀兜底＋lazy 遷移，不強制搬遷）。
 
 ---

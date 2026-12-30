@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 1
+version: 2
 created: '2026-12-30T16:46:28.148749+00:00'
-updated: '2026-12-30T16:46:28.148749+00:00'
+updated: '2026-12-30T16:54:58.089048+00:00'
 name: speckit-hyperdrive-ledger
 description: speckit-hyperdrive 的台賬格式契約與指標記錄機制——需要 append 或重放 events.jsonl／open-questions.jsonl、rename subagent 會話（會話命名）、批量 metrics 回填、重建 run 最終態（fold 重放）、或遇到舊 runs.jsonl 時載入。事件 payload schema、枚舉與協議在此；編排政策（何時記、如何路由、如何裁決）一律以 speckit-hyperdrive 為準。
 tags:
@@ -12,6 +12,7 @@ tags:
 depends_on:
 - opencode-session-metrics
 ---
+
 
 
 # speckit-hyperdrive-ledger
@@ -32,7 +33,7 @@ speckit-hyperdrive 的台賬格式契約與指標記錄機制。本 skill 只回
 
 | type | 寫入時機 | payload |
 |---|---|---|
-| `run_dispatched` | 每次 dispatch subagent 前（就地同步） | skill、task_id、round、anchor{artifacts,summary}、constitution_hash |
+| `run_dispatched` | 每次 dispatch subagent 前（就地同步） | skill、task_id、round、anchor{artifacts,summary}、constitution_hash、skill_version |
 | `session_bound` | dispatch 返回 sessionID 時 | session_id、named、title |
 | `state_transition` | 每次狀態機合法轉換 | from、to、trigger、evidence? |
 | `metrics_backfilled` | 批量回填每條 | session_id、ended_at、duration_s、tokens{input,output,reasoning,cache_read}、notes |
