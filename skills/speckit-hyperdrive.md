@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 17
+version: 18
 created: '2026-12-23T10:31:14.488138+00:00'
-updated: '2026-12-30T15:51:21.299124+00:00'
+updated: '2026-12-30T16:48:16.193858+00:00'
 name: speckit-hyperdrive
 description: Spec Kit 全工作流編排器——串聯 specify→plan→tasks→implement，每階段產物交由 speckit-boxer 對抗驗證、speckit-triage 裁決回退；所有執行 dispatch 給 subagent 並按需注入 constitution.md，全程記錄 runs/open-questions 台賬供覆盤。觸發：用戶調用 speckit-hyperdrive，或輸入含魔法詞 HYPERDRIVE / HYPERDRIVE ON（進全自動模式）；HYPERDRIVE OFF 退出自動模式。
 tags:
@@ -15,7 +15,9 @@ depends_on:
 - speckit-triage
 - speckit-git
 - opencode-session-metrics
+- speckit-hyperdrive-ledger
 ---
+
 
 
 
@@ -36,12 +38,11 @@ depends_on:
 
 ## 全局規則
 
-1. **Constitution 按需注入**：dispatch 每個 subagent 時按任務性質注入 `.specify/memory/constitution.md`——設計、實作、驗收類任務附全文；台賬回填、指標查詢等機械性任務可只附 Core Principles 摘錄。讀不到即中止並交還用戶。
+1. **Constitution 按需注入**：dispatch 每個 subagent 時按任務性質注入 `.specify/memory/constitution.md`——設計、實作、驗收類任務附全文；台賬回填、指標查詢等機械性任務可只附 Core Principles 摘錄。run_dispatched payload 的 `constitution_hash` 欄位記錄所注入版本的 sha256 前 12 碼，每個 run 的規範版本可追溯；讀不到即中止並交還用戶。
 2. **並行上限**：默認隊列深度 1（同一時刻只跑一個 subagent）；僅當用戶明示最大並行數 N>1 時按批 dispatch。
-3. **HYPERDRIVE 模式**：默認 OFF。ON → open questions 一律採納建議項、不停下等確認；OFF/未給 → 每階段 gate 停下等用戶批准。魔法詞可在流程中隨時發送，OFF 自下一個 gate 起生效。全自動不豁免「三振出局」與終驗失敗回退裁決——這兩處仍必須停下來請示用戶；唯「驗收條件調整審查」是用戶指定的委派項，見規則 10。
+3. **HYPERDRIVE 模式**：默認 OFF。ON → open questions 一律採納建議項、不停下等確認；OFF/未給 → 每階段 gate 停下等用戶批准。魔法詞可在流程中隨時發送，OFF 自下一個 gate 起生效。全自動不豁免「三振出局」與終驗失敗回退裁決——這兩處仍必須停下來請示用戶；唯「驗收條件調整審查」是用戶指定的委派項，見規則 10。**決策風險分級**（全自動模式尤須執行）：**high**＝不可逆或外部可見的操作——git push／遠程寫、刪除歷史台賬與 feature 目錄、覆蓋性改名（獲准的 lazy 遷移改名不屬之）、三振出局與終驗失敗回退、範圍變更（增刪 FR/SC）、workdir 外的任何操作；一律停下請用戶批准，不自動採納（驗收條件調整審查依規則 10 委派 boxer 復核、gate=PASS 即放行，不屬本項）。**medium**＝階段內返工路由、attempt 限內重派、lazy 遷移、並行分批；默認推進但記入該 run 的 anchor。**low**＝常規 dispatch、gate 驗證、metrics 回填、契約內 commit；自動推進。兩可時按較高階。
 4. **狀態台賬與狀態機**：維護 `<feature-dir>/hyperdrive-state.md`（當前階段、模式、各階段輪次），供斷點續跑與覆盤。Run 級狀態機（狀態由 events.jsonl 重放重建，見規則 5）——狀態：`pending`（run_dispatched 已寫、subagent 未返回）／`running`（session_bound 完成）／`verified`（獨立驗證通過：階段 gate=PASS 或 implement 批次復跑綠）／`failed`（gate FAIL、批次復跑紅、執行錯誤或中斷無可恢復）／`cancelled`（用戶中止或 triage halt）。合法轉換僅限：pending→running、pending→failed、pending→cancelled、running→verified、running→failed、running→cancelled；終態（verified／failed／cancelled）不可變，返工與重派一律開新 run（新 run_id、round+1），舊 run 保持終態。發現非法轉換或狀態與事件矛盾 → 停止自動推進，記 open-questions 請用戶裁決。
-5. **記錄紀律（事件日誌即唯一台賬）**：`<feature-dir>/events.jsonl` 是 run 的唯一權威台賬——append-only 不可修改，每行 `{event_id（e0001 遞增）、at、run_id、stage、type、payload}`。**每次 dispatch subagent 前**同步 append 一條 `run_dispatched` 事件（payload 攜帶全部骨架欄位：skill／task_id／round／anchor；run_id 以 r### 遞增，round 為 attempt 序、從 1 起）——必須就地同步寫入，不可外包或緩衝。其他必記事件：`session_bound`（sessionID 返回時）、`state_transition`（每次合法轉換，payload={from,to,trigger,evidence?}）、`metrics_backfilled`（批量回填每行，payload={session_id,ended_at,duration_s,tokens,notes}）、`commit_landed`（commit 核驗通過後，payload={sha/anchor}）、`recovery_scan`（恢復掃描時，payload={findings}）、`ledger_migrated`（舊格式 feature 首次建立事件，見規則 14）。run 最終態＝重放事件 fold：status 取最後一條 state_transition、metrics 欄位取最後一條 metrics_backfilled、session_id 取 session_bound；不再寫 runs.jsonl。
-   **會話命名**：dispatch 返回 sessionID 的同一時刻（與 append session_bound 並行），rename 該 subagent 的會話標題為 `{run_id}·{stage}`；implement 階段的任務另附任務編號與簡名（例：`r041·implement/T023-restore-seed`）。Rename 機制：`opencode api session.update --param sessionID=<session_id> -d '{"title":"…"}'`。命名約定——只編碼身份、不編碼狀態，與 events.jsonl 的 run_id/stage/anchor 一一對應、可雙向互查；標題 ≤50 字元（TUI 截斷顯示）。rename 失敗時該條 session_bound 事件記 named=false，不阻塞 dispatch 與後續流程（同批量回填的降級模式）。機械數據回填改**批量模式**：每個 gate 通過時（裁決後、規則 7 commit 前執行）與每個 implement 任務批次邊界，批量 dispatch 一個 metrics subagent 按附件腳本查詢該批全部待回填 run 的 sessionID，統一回填 ended_at/tokens 並 append metrics_backfilled 事件——status 不由回填改動：終態只經狀態機轉換（規則 4），metrics 不改狀態；中間過程只 append 新事件、不逐 run 回填。單 id 失敗僅該條記 null + notes 註明原因，不阻塞其他條與整批。收尾前做最後一次批量回填，確保全部已 dispatch 的 run 都有 metrics_backfilled 或 null+notes。任何 open question 產生時（clarify、gate 詢問、subagent 回報），**必須就地立即**向 `<feature-dir>/open-questions.jsonl` append 一條結構化記錄，`prompt_fix_candidate` 為必填——語義記錄由事發當下的上下文持有者產出，不等批量邊界。open-questions.jsonl 亦 append-only；事件側的一切「回填」都以 append 新事件實現，永不修改舊行。
+5. **記錄紀律（事件日誌即唯一台賬）**：`<feature-dir>/events.jsonl` 是 run 的唯一權威台賬——append-only 不可修改；行格式、七類事件的 payload 契約、fold 定義、會話命名與批量回填機制一律循 skill `speckit-hyperdrive-ledger`（depends_on，按需載入）。**每次 dispatch subagent 前**同步 append 一條 `run_dispatched` 事件（payload：skill／task_id／round／anchor／constitution_hash；run_id 以 r### 遞增，round 為 attempt 序、從 1 起）——必須就地同步寫入，不可外包或緩衝。回填在 gate／批次邊界批量 dispatch、逐條 append metrics_backfilled 事件——status 不由回填改動：終態只經狀態機轉換（規則 4），metrics 不改狀態。任何 open question 產生時（clarify、gate 詢問、subagent 回報），**必須就地立即**向 `<feature-dir>/open-questions.jsonl` append 一條結構化記錄，`prompt_fix_candidate` 為必填——語義記錄由事發當下的上下文持有者產出，不等批量邊界。open-questions.jsonl 亦 append-only；事件側的一切「回填」都以 append 新事件實現，永不修改舊行。
 6. **對抗裁決契約**：每階段產物由 dispatch 的 `speckit-boxer` 驗證；唯一的二元路由依據是其報告末尾的結構化裁決——```gate-json 區塊內的 JSON（`gate`/`blocking`/`findings`，schema 見 speckit-boxer 步驟 6）：`gate=PASS` 才推進——該階段 run 轉 `verified` 並記 state_transition（trigger=gate-pass），非阻塞項寫進該 run 的 anchor；`gate=FAIL` 則該 run 轉 `failed`、全部 findings 送 `speckit-triage` 處置（返工記為新 run），orchestrator 不自行二次裁量。**Fail-closed**：gate-json 區塊缺失、JSON 解析失敗、`gate` 與 `blocking` 不一致（PASS 但 blocking>0，或 FAIL 但 blocking=0）、或裁決與報告內文矛盾——一律視同 FAIL，向 `open-questions.jsonl` 記一條（`origin.category=gate-malformed`，prompt_fix_candidate 記殘片與失敗原因），隨 FAIL findings 一起送 triage。
 7. **git 檢查點與 Commit 契約（統一時機）**：時序固定五步，前一步未過不得建立 commit——① 產物完成 → ② 獨立驗證通過（階段 gate `gate=PASS`，或 implement 批次 verifier 實跑綠，見規則 12）→ ③ 批量 metrics 回填（見規則 5；回填失敗記 null+notes，不阻塞 commit——metrics 不是驗證門）→ ④ 將當前產物與台賬按 `speckit-git` MEMORY 規範落成一個 commit，由被 dispatch 的 subagent 隨任務執行（prompt 中註明）——dispatch 前查事件冪等：該批已有 `commit_landed` 記錄即跳過（副作用已完成，不重複 commit）→ ⑤ orchestrator 在新 gate 處核驗 commit 存在，核驗通過 append `commit_landed` 事件（payload={sha/anchor}）後才推進。驗證紅 → 不 commit，帶 findings 重派（round+1）。implement 每個任務批次一個 commit。
 8. **證據紀律**：禁止幻想自證——任何作為推進或裁決依據的結論，必須有可信來源佐證（官方文檔、官方 repo、最佳實踐文章）；证据不足先做 research（檢索官方文档/官方仓库/可信来源），把來源鏈接記入該 run 的 anchor 或 notes；無法驗證的猜測只標記為假設，不得作為 gate 路由依據。
@@ -54,35 +55,17 @@ depends_on:
 14. **冪等與崩潰恢復**：身份三元組——`run_id`（每次 dispatch 唯一）、`task_id`（同一 implement 任務跨 attempt 共享，在 run_dispatched payload）、`attempt`（同一 task_id 內的重試序，即 round 欄位，從 1 起）。任何副作用操作前先查事件冪等：commit 查 commit_landed、會話命名查 session_bound、回填查 metrics_backfilled——命中即跳過，絕不二次執行。中斷恢復（新會話接手或進程重啟）後先執行 `recovery_scan`：重放 events.jsonl 重建各 run 狀態，再分流——(a) 有後續事件但無終態的 run（如僅 session_bound）→ 補齊缺失 metrics 後列清單請用戶裁決續等或標 failed，不自動重派；(b) run_dispatched 後再無任何事件的 run → 轉 `failed`（中斷），列清單請用戶裁決；(c) commit 存在但無 commit_landed → 核驗 sha 後補記。掃描結論記 recovery_scan 事件。恢復只修正狀態，永不重執行已完成的副作用。**Lazy 遷移**：續跑舊格式 feature（有 runs.jsonl、無 events.jsonl）時——由舊行合成事件（每行：run_dispatched＋pending→running＋如有數據則 metrics_backfilled＋終態轉換 ok/verified→verified、null/error→failed；殘留 running 的行不給終態、留待 recovery_scan 分流），寫一條 ledger_migrated 總事件（payload={source,rows}），再將 runs.jsonl 改名 runs.jsonl.pre-es.bak 保留（不刪除）。
 15. **Retry Policy**：per-task 重試上限——同一 task_id 最多 3 次 attempt；第 3 次仍未 verified → 不自動重派，帶 findings 送 `speckit-triage`（category 由 triage 判定，通常 impl-defect），triage 也裁決不了 → 按三振流程請示用戶。階段級停止條件——同一階段連續兩次 gate=FAIL（round ≥ 2）後，下一次 FAIL 必須經 triage 顯式裁決（rework:<stage> 或 halt），不得直接重跑該階段 subagent；同一階段連續兩次 gate-malformed → 視為系統性缺陷（疑 boxer 版本或輸出契約不一致），halt 請示用戶。錯誤指紋——沿用 triage 指紋（stage＋Target 正規化＋根因關鍵詞），同指紋重派累計計數、第三次即三振（規則 12 既有條款，此處交叉引用）；triage 裁決報告的 findings[].category 用於台賬交叉統計與後續覆盤。
 
-## 台賬格式（每行一個 JSON）
+## 台賬格式
 
-events.jsonl 示例（唯一權威台賬；run 最終態＝按 run_id 重放 fold）：
-```json
-{"event_id":"e0001","at":"2026-12-24T10:00:00Z","run_id":"r007","stage":"plan","type":"run_dispatched","payload":{"skill":"/speckit.plan","task_id":null,"round":1,"anchor":{"artifacts":[],"summary":"初版 plan：4 模塊、2 處技術選型待定"}}}
-{"event_id":"e0002","at":"2026-12-24T10:00:04Z","run_id":"r007","stage":"plan","type":"session_bound","payload":{"session_id":"ses_abc123","named":true,"title":"r007·plan"}}
-{"event_id":"e0003","at":"2026-12-24T10:00:04Z","run_id":"r007","stage":"plan","type":"state_transition","payload":{"from":"pending","to":"running","trigger":"session-bound"}}
-{"event_id":"e0004","at":"2026-12-24T10:06:52Z","run_id":"r007","stage":"plan","type":"metrics_backfilled","payload":{"session_id":"ses_abc123","ended_at":"2026-12-24T10:06:52Z","duration_s":412,"tokens":{"input":81234,"output":3210,"reasoning":1500,"cache_read":40960},"notes":""}}
-{"event_id":"e0005","at":"2026-12-24T10:20:00Z","run_id":"r007","stage":"plan","type":"state_transition","payload":{"from":"running","to":"verified","trigger":"gate-pass","evidence":"gate-json gate=PASS blocking=0"}}
-```
-
-open-questions.jsonl 示例：
-```json
-{"oq_id":"OQ-003","stage":"plan","asked_at":"2026-12-24T10:20:00Z","question":"導出是否需要支持增量模式？","origin":{"category":"requirement-gap","trigger":"spec.md 未給出數據量級假設，plan 必須選定存儲與導出策略","source_artifact":"specs/003-x/spec.md"},"options":[{"label":"全量","recommended":false},{"label":"增量","recommended":true}],"resolution":{"chosen":"增量","by":"hyperdrive-auto","rationale":""},"prompt_fix_candidate":"specify 階段 prompt 增加默認契約：數據量級未指明時按增量設計並寫入 Assumptions"}
-```
-
-- `stage` 枚舉：specify | boxer-check-specify | clarify | plan | boxer-check-plan | tasks | boxer-check-tasks | implement | boxer-accept | triage | summary
-- `origin.category` 枚舉：requirement-gap | terminology-ambiguity | tech-choice | scope-boundary | missing-default | acceptance-relaxation | gate-malformed
-- run 狀態機枚舉：pending | running | verified | failed | cancelled（合法轉換見規則 4；終態不可變）
-- run 最終態 fold 定義見規則 5。舊 feature 目錄的 runs.jsonl／runs.jsonl.pre-es.bak 為只讀舊格式（其 `status=ok` 等同 `verified`），orchestrator 不寫；speckit-summary 雙讀兼容
-- token 字段語義對齊 OTel GenAI semconv（gen_ai.usage.*）；回填失敗記 null 並在 notes 註明原因，不阻塞流程。
+> 格式契約（events.jsonl 事件類型與 payload 契約、fold 定義、open-questions.jsonl schema 與枚舉、會話命名機制、批量回填協議、舊 runs.jsonl 兼容語義）見 skill `speckit-hyperdrive-ledger`（depends_on）。舊 feature 目錄的 runs.jsonl／runs.jsonl.pre-es.bak 為只讀舊格式（status=ok 等同 verified），orchestrator 不寫；speckit-summary 雙讀兼容。
 
 ## 步驟
 
 1. **前置檢查**：載入 skill `speckit-precheck`，dispatch 一個 subagent 執行；有 ❌ 項按其引導修復後再繼續。完成判據：四項全部 ✅。
 2. **Specify**：dispatch subagent 執行 /speckit.specify <用戶輸入> 產出 spec.md → 另 dispatch `speckit-boxer` 驗證（參照物＝用戶原始訴求 + constitution）。通過→下一階段；不通過→findings 送 `speckit-triage`，按其裁決回退：需求含糊用 /speckit.clarify 修正後重驗，否則重回 specify。
 3. **Plan**：dispatch subagent 執行 /speckit.plan 產出 plan.md → `speckit-boxer` 驗證（參照物＝spec.md，嚴格對齊；偏離 spec 即 finding）。
-4. **Tasks**：dispatch subagent 執行 /speckit.tasks 產出 tasks.md → `speckit-boxer` 驗證（參照物＝plan.md：任務可溯源、覆蓋完整、無憑空新增）。
-5. **Implement**：tasks 通過後按 tasks.md 拆解，**一個 task 指派一個 subagent**——每個任務由專屬 subagent 單獨執行（禁止同一 subagent 串行領取多個任務），依全局規則 2 的並行上限分批派發；每個任務 dispatch 前向 events.jsonl append 一條 run_dispatched 事件（payload 的 task_id 寫任務編號（Txx）、anchor 寫簡名）。subagent prompt 註明：只執行 /speckit.implement 中該單一任務的流程、遵守全局規則 8 證據紀律、規則 10 驗收紀律（不得調整驗收條件繞過測試）與規則 12 完成判定契約（完成須附可復驗證據，任務級核驗與批次級復跑見該條）、完成後按全局規則 7 commit。全部任務完成 → `speckit-boxer` 終驗（參照物＝spec.md / plan.md / tasks.md + constitution 合規條款），依全局規則 6 裁決契約路由。
+4. **Tasks**：dispatch subagent 執行 /speckit.tasks 產出 tasks.md → `speckit-boxer` 驗證（參照物＝plan.md：任務可溯源、覆蓋完整、無憑空新增；**需求追溯**：每個任務必須引用需求編號（FR/SC），boxer 核對 spec 需求全覆盖——無任務對應的需求即 finding）。
+5. **Implement**：tasks 通過後按 tasks.md 拆解，**一個 task 指派一個 subagent**——每個任務由專屬 subagent 單獨執行（禁止同一 subagent 串行領取多個任務），依全局規則 2 的並行上限分批派發；每個任務 dispatch 前向 events.jsonl append 一條 run_dispatched 事件（payload 的 task_id 寫任務編號（Txx）、anchor 寫簡名）。subagent prompt 註明：只執行 /speckit.implement 中該單一任務的流程、遵守全局規則 8 證據紀律、規則 10 驗收紀律（不得調整驗收條件繞過測試）與規則 12 完成判定契約（完成須附可復驗證據，任務級核驗與批次級復跑見該條）、完成後按全局規則 7 commit。全部任務完成 → `speckit-boxer` 終驗（參照物＝spec.md / plan.md / tasks.md + constitution 合規條款 + **需求→測試映射閉合**：每項 FR/SC 至少一條驗證證據錨點——測試用例或驗收記錄，缺口即 finding），依全局規則 6 裁決契約路由。
 6. **收尾**：驗收不合格 → triage 裁決回退到哪一步（strike 計數繼續累计）；通過或用戶接納遺留問題後，回填 precheck 承諾的 AGENTS.md / README.md 內容，輸出產物清單 + 已知問題 + strike 史，並 record_skill_run。完成判據追加：覆盤物料齊備——`events.jsonl`、`open-questions.jsonl`、`triage-log.md` 均存在且非空（舊 feature 目錄無 events.jsonl 者先按規則 14 lazy 遷移），且事件重放無未閉合 run（全部有終態事件；有殘留則先執行規則 14 的 recovery_scan、再做最後一次批量 metrics 回填）；隨後提示用戶可調用 `speckit-summary` 做 feature 覆盤審計。覆盤產出的 prompt 改進清單（OQ `prompt_fix_candidate` 與 summary Action Items）按全局規則 13 落點處置——寫入技能層，不改官方 speckit 文件。
 
 ## 常見陷阱 / 例外處理
@@ -95,9 +78,3 @@ open-questions.jsonl 示例：
 - 不 inline 產出任何階段產物；不跳過任何階段或其 validator。
 - 三振出局後未獲用戶裁決前，不自動繼續推進。
 - 不修改、回填或刪除 events.jsonl / open-questions.jsonl 的歷史行——一切「回填」以 append 新事件實現；不繞過狀態機（規則 4）直接改 run 狀態；舊 feature 的 runs.jsonl 只讀不寫。
-
-## 附件腳本
-
-### stage-1 會話指標回填（tokens / 起止時間）
-
-> 腳本不內嵌——載入 skill `opencode-session-metrics`（resource：`skills://skill/global/opencode-session-metrics`），按其步驟執行，argv $1＝subagent sessionID。**批量回填**（全局規則 5）：在 gate/批次邊界傳入該批全部待回填 sessionID；它逐 id 各執行一次 stage-1（只按 id 查單行、不做全表掃描），回傳多行 JSON，由 orchestrator 逐條 append metrics_backfilled 事件。單 id輸出 error 時記該條 null + notes，不阻塞其他條。

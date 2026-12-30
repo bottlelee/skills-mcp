@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 4
+version: 5
 created: '2026-12-23T17:57:04.957599+00:00'
-updated: '2026-12-30T15:28:42.733701+00:00'
+updated: '2026-12-30T16:45:55.701094+00:00'
 name: speckit-summary
 description: Spec Kit feature 覆盤審計——聚合 feature-dir 的 events.jsonl（新台賬）或 runs.jsonl（舊 feature 台賬）/ open-questions.jsonl / triage-log.md 產出 retrospective.md（執行效率、OQ 根因聚類→prompt 改進清單、plan 設計準確度、action items），可選將可遷移教訓推送 ontology-mcp。speckit-hyperdrive 收尾後或用戶要求覆盤某 feature 時調用。
 tags:
@@ -15,6 +15,7 @@ tags:
 
 
 
+
 ## 適用場景
 
 - `speckit-hyperdrive` 跑完一個 feature 全流程後的覆盤審計（也可中途做階段性覆盤）。
@@ -22,7 +23,7 @@ tags:
 
 ## 前置條件
 
-- `<feature-dir>` 下物料：`events.jsonl`（新台賬，speckit-hyperdrive v16+ 產出）或 `runs.jsonl`（舊 feature 台賬，雙讀兼容）、`open-questions.jsonl`（speckit-hyperdrive 產出，字段契約見其「台賬格式」節）、`triage-log.md`、`hyperdrive-state.md` 及 spec/plan/tasks 產物。缺料時在報告中標註受影響小節，不用虛構數據補位。
+- `<feature-dir>` 下物料：`events.jsonl`（新台賬，speckit-hyperdrive v16+ 產出）或 `runs.jsonl`（舊 feature 台賬，雙讀兼容）、`open-questions.jsonl`（speckit-hyperdrive 產出，字段契約見 `speckit-hyperdrive-ledger`）、`triage-log.md`、`hyperdrive-state.md` 及 spec/plan/tasks 產物。缺料時在報告中標註受影響小節，不用虛構數據補位。
 - ontology-mcp 接入為可選項：不可用時跳過推送，原因寫入報告 §7。
 
 ## 步驟
