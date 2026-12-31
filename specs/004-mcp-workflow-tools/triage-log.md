@@ -221,3 +221,25 @@
 "three_strike_out": false, "scope_changes": false, "user_escalation_required": false,
 "family_flag": "unsatisfiable-acceptance：tripwire 上膛（第 4 例／additive-only 失败／已修缺陷再報 → halt）；家族模式觀察已呈報 orchestrator"}
 ```
+
+---
+
+## Corrections（orchestrator 側偏差、subagent 糾偏記錄）
+
+### C1（Wave D／r038）— dispatch 摘要的 import 路徑誤導
+- **偏差**：r038（T008）dispatch prompt 的驗證節示例紅寫 `No module named 'mcp_skills.workflow.ledger'`；但 tasks.md T010（L87）原文钉 service.py「Green-flips T007/T008」——same-key race 的 `appended:false`/`duplicate` 返回形是 registration-response 層契約（ledger-contract §5、data-model §1.2），只能由 WorkflowService 驅動断言；且契約文檔未钉 LedgerIO 的 Python API，凭空钉签名会令 T009 無法不改測試翻綠。
+- **糾偏**：r038 run 钉 `mcp_skills.workflow.service`（子模組層級 intended red 不变）并在報告中如实揭露偏離＋三条依据——裁決采納（任務原文為準、dispatch 摘要僅為指引）。
+- **learned**：orchestrator dispatch 摘要中的技術示例（import 路徑、錯誤碼等）必須要與 tasks.md/契約原文核對後才寫入 prompt；subagent 的「以你钉的 import 路徑為準」授权范围包含忠於任務原文的偏離——如实揭露即合规。
+
+## T23 — OQ-016 absorb edits gap（T029 verification finding、r079、2026-12-31）
+
+- **finding**：T029 験証（r079）——implement-side landings 6/6 PASS（F1-a ledger.py no-rollback docstring L73–82／F1-b lifecycle 測試 observation point L1197–1235／F2-a tasks.md §Absorb record／F3-a fold 単元 exact-key-set L1022–1059／F3-b metrics exact-shape L1132–1188），但 **OQ-016 bounded frozen-file edits 0/3 執行**：ledger-contract §6 clarification／data-model §7/§8 carrier lines／plan.md L62 comment——没有任何 batch（r037–r073）承载過它们；三重証拠（内容缺失＋`git log` 三檔仅 `e18cb77`（plan 階段）＋工作區乾淨）。OQ-016 裁決的「implement run 執行」条款从未被 fulfill。
+- **ruling**：dispatch 承載 run（r080）執行三処 §Absorb 明文 specified 的 edits——**OQ-016 已授權 envelope 内**（line-level、additive-only、feature-directory-scoped、無結構重写）；属执行缺口填補、非 scope change、不触 HYPERDRIVE ON 停等条件（無需用戶停等）。r079 不自行修補＝正確（唯讀 mandate、路由属 orchestrator）。
+- **behavioral impact**：none——no-rollback 規則与 exact-key-set pins 已 normatively 承載於 code/tests（F1/F3 legs PASS）；缺口属 frozen-artifact 文档对齐（correction-of-record 側）。
+- **loop-close**：r080 落地 → T029 re-verification（OQ-016 的 boxer re-check 条款）→ T029 checkbox → T030 解阻（dep T029）。
+
+### T23 補丁（scope note、r080 回報、2026-12-31）
+
+- **note**：§Absorb L45 的 intended landing 提及「data-model §7 rule (c) **+ surface-contracts §2.2 semantics pins**」；但 OQ-016 授权明文挙挙的 bounded edits 仅三処（ledger-contract §6／data-model §7/§8／plan.md）——r080 正確未触 surface-contracts（授权 envelope 外、如実回報）。
+- **ruling**：OQ-016 授权清單為 operative envelope（用戶裁決優先）；該处語义**已承載**——F3-a/F3-b 测试的 exact-key-set 断言以 §2.2-derived `CONTRACT_KEY_UNIVERSE` 構建（r070 報告：`_collect_keys(res) - CONTRACT_KEY_UNIVERSE == set()`——invented field structurally impossible）。surface-contracts §2.2 pin 不属 OQ-016 envelope；T029 re-verification/boxer-accept 若判必要、另行裁決（不阻斷 T030）。
+- **r080 落地**：`265332b`（+6/−1、三檔、四処 edits 均 §Absorb wording 忠実承接、envelope 自查全 PASS、無 §Absorb 張力）。
