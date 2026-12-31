@@ -99,3 +99,125 @@
 | parser 輸入/截断具体数值 | plan | T8 界限存在性入 spec 後，具體數值沿用既有紀律由 plan 定值 |
 | FR-012 限值與既有常量的對齊核驗 | plan | T13 錨定 2KB 後，plan 階段確認 workflow 工具的字符串字段全部落入 META_MAX_BYTES 約束面 |
 | T1 家族旗標 | 下輪 gate | 「unsatisfiable-acceptance」同族缺口再發（任何 SC 引用不可实现字面量）→ 按系统性復發處理、升請用戶（003 R2-H1 先例） |
+
+---
+
+## Round: boxer-check-plan r1 → triage（2026-12-31，run r012；HYPERDRIVE ON）
+
+> 取證基點（全部實讀複核，非轉述 boxer）：
+> **F1**：`tests/unit/test_tool_boundary_errors.py` 表面凍結實測屬實——L109 `REGISTERED_TOOL_NAMES = frozenset(REQUIRED_PARAMS)`（6 工具硬編碼）＋L275 `assert set(tools) == set(REGISTERED_TOOL_NAMES)`；其失敗訊息本身開出協議：「registered tool surface drifted: … — update REQUIRED_PARAMS/TOOL_METHOD」。FR-022/A14（unconditional exposure）要求 build_server 註冊 3 新工具 ⇒ set-equality 必紅；spec.md SC-005 字面「every pre-feature test passes without modification」對任何忠實實現不可滿足，而 plan §Testing-strategy regression 行宣稱「existing suites UNMODIFIED」零裁決 → implement 階段 gate-cheating 誘因屬實。全倉掃描確認**唯一** set-equality 凍結在此一檔：e2e 側 `tests/e2e/test_streamable_http.py` 為 subset 斷言（`{…} <= names`），additive 安全；SC-002 修復閉環屬實（spec.md L147–149 新判据＋audit-trail note 在案）。
+> **F2**：OQ-001（precheck 階段提出、HYPERDRIVE-auto 採納：「擴展枚舉：加 precheck | metrics | retro」；rationale 明載「期間按新值先行使用」，skill 契約文本留 feature 收尾後兩階段落地）；live ledger 實測 55 行中 precheck=5＋metrics=9＝**14 行**使用新值（boxer 報 14/50——分子精確、分母為稍早快照）；plan（data-model §1／ledger-contract §2／A13）釘 11 值且 §Observations follow-ups 1–6 無 server-enum 對齊追蹤 → 新工具上線即拒工作流自身的機械 run，屬實。
+> **F3**：data-model §1.1/A8 允許 contract-legal 記錄 `duration_s` 非 null＋`tokens` null＋notes 非空；surface §2.2 同時釘「Degraded runs contribute NO data to token/duration sums」與「Sum-consistency: aggregates sum to the per-run fold values exactly (SC-004/US3-AS4)」——兩句對該記錄類不相容（per-run fold 有 duration、aggregates 排除）；SC-004 明文涵蓋 degraded backfills 之 golden fixtures → 必紅。矛盾屬實。
+> **F4**：ledger-contract §6 表頭「all refusal paths: zero writes」vs §7 順序——flock 取得（lock file O_CREAT，含父 feature dir 创建）先於 ledger 存在性檢查；WORKFLOW_NOT_FOUND 拒絕路徑必然产生 dir＋lock file 寫入，違反 FR-011 创建紀律（僅 run_dispatched 可创建）。屬實。
+> **F5**：data-model §3「round = max(existing rounds for that task) + 1」對無既有 runs 之 task（首輪 dispatch）max(∅) 未定義；ledger-contract §6 同句。屬實。
+> **F6**：data-model §7／surface §2.1.6「failure_rate (failed / terminal-state runs — denominator reported)」對 terminal_runs=0（早期工作流常態：首 dispatch、無終態 run）未釘 → 天真實現 ZeroDivisionError → `_wrap` blanket → INTERNAL_ERROR（常態被誤路由為內部錯誤）。屬實。
+> **F7**：data-model §6 表「PROCEED (corrupt line carries no extractable key)」＋plan §N2「it can neither match nor hide a duplicate」為假絕對：key 字段自身 well-formed 而 envelope 其他字段 type-check 失敗之 corrupt 行會 hide 其 key → 冪等 lookup 在 corrupt ledger 下可能 append 同 effective-key 第二行。PROCEED 裁決本身可辯（over-refusal 替代案不健全；強制 CORRUPT warning fail-visible），但理由句必須修正＋殘留風險顯式化。屬實。
+> **F8**：surface §2.2 per-run example 缺 data-model §7 表釘之 `constitution_hash`/`skill_version`/`anchor`/`blocked_by` 四字段（另多出 §7 表所無之 `notes`）——§2.2 為 machine-matchable surface，兩份 shape 文件 disagrees → 實現歧義、SC-004 fold-fidelity 斷言面不清。屬實。
+> **F9**：data-model §6 corrupt 定義僅釘「JSON parse fails OR line-schema type check（non-object／missing envelope keys／wrong-typed envelope）」；envelope **契約格式**違規（`e12345` 五位 id、out-of-enum stage/type、不合法 run_id 格式）type-check 全過 → 既非 corrupt 亦無條款管其 fold/id-derivation 行為 → 分類真空。屬實。**協調風險實測**：live ledger 55 行 id 格式全部 well-formed（實測零違規），stage 全部 ∈ OQ-001 後 14 值集 → T22 枚舉檢查若用 11 值集，本 feature 自身台賬（14 行 precheck/metrics）將自我 corrupt——**T15 必須與 T22 同輪落地且枚舉集取 14 值**。
+> boxer 攻擊過但未推翻（下輪勿復報，引用其原清單）：D-04 flock 語義、D-06 race-free、P1–P12 無假裝定案、八錯誤碼無碰撞、ledger v3 逐字段對齊、N1 閉合屬實、N3 自洽。**注意**：T17 之拒絕路徑创建縫與 D-04 屬不同 seam——boxer 守住 D-04 語義不覆盖 T17，下輪兩者在場且不可混同。
+
+### 指紋方案（plan 階段首報；T14–T22 續接台賬序列避免跨 stage 撞號；9 條全部 strike=1）
+
+| ID | 指紋描述符（正規化 Target＋根因關鍵詞） | boxer finding |
+|----|-----------------------------------------|---------------|
+| T14 | `plan.md#Testing-strategy × spec.md#SC-005 × spec.md#FR-022 + tests/unit/test_tool_boundary_errors.py::REGISTERED_TOOL_NAMES-surface-freeze` — unsatisfiable-acceptance：SC-005「passes without modification」字面 vs unconditional additive 註冊（FR-022/A14）vs 守衛硬編碼 set-equality → 忠實實現必紅 → gate-cheating 誘發 | F1 (HIGH, blocking) |
+| T15 | `data-model.md#§1-stage-enum × contracts/ledger-contract.md#§2-enums + open-questions.jsonl#OQ-001` — adopted-decision-unconsumed：OQ-001 已採納擴展（precheck\|metrics\|retro）＋live ledger 14/55 行用新值；server enum 釘 11 值且無 follow-up 追蹤對齊 → 工具上線即拒工作流自身機械 run | F2 (MEDIUM) |
+| T16 | `data-model.md#§7-aggregates × contracts/workflow-surface-contracts.md#§2.2-semantics-pins + spec.md#SC-004` — self-contradiction：degraded-sum-exclusion vs sum-consistency，對 contract-legal（duration 非 null＋tokens null）記錄不相容 → SC-004 golden fixture 必紅 | F3 (MEDIUM) |
+| T17 | `contracts/ledger-contract.md#§7-serialization × contracts/ledger-contract.md#§6-zero-writes-header` — ordering-defect：flock/lock-file 创建先於 ledger 存在性檢查 → WORKFLOW_NOT_FOUND 拒絕路徑产生 writes | F4 (LOW) |
+| T18 | `data-model.md#§3-round-discipline × contracts/ledger-contract.md#§6-round-row` — undefined-boundary：無既有 runs 之 task 的 max(∅) 未定義 → 首輪 round 語義漂移 | F5 (LOW) |
+| T19 | `data-model.md#§7-failure_rate × contracts/workflow-surface-contracts.md#§2.1-item6` — division-boundary-gap：terminal_runs=0 未釘 → ZeroDivisionError→INTERNAL_ERROR 誤路由 | F6 (LOW) |
+| T20 | `data-model.md#§6-identity-level-rationale × plan.md#§N2` — false-invariant：「can neither match nor hide a duplicate」窄例為假（corrupt 行內 well-formed key 字段 hide 其 key） | F7 (LOW) |
+| T21 | `contracts/workflow-surface-contracts.md#§2.2-result-shape-example × data-model.md#§7-per-run-table` — shape-disagreement：example 缺 constitution_hash/skill_version/anchor/blocked_by（＋notes 分歧）→ 兩 shape 文件不一致 | F8 (LOW) |
+| T22 | `data-model.md#§6-corrupt-line-definition` — classification-vacuum：envelope 契約格式違規（id regex／enum membership）落在 corrupt 定義之外 → fold/id-derivation 行為未定義 | F9 (LOW) |
+
+### 家族歸屬裁決（T14 vs T1——dispatch 授权裁決點）
+
+**裁決：T14 為新指紋（strike=1），非 T1 家族復發。** 理由（依 SOP 指紋規則＋本台賬既有判例文化）：
+
+1. **指紋規則（SOP 步驟 1）**：指紋＝stage＋Target（路徑/符號級）＋根因關鍵詞。T1＝`boxer-check-specify-r1 × spec.md#SC-002 × FR-003/US1-AS`；T14＝`boxer-check-plan-r1 × plan.md#Testing-strategy/SC-005 × guard-test surface-freeze`——stage 不同、Target 不相交（不同 SC、不同產物、不同機制：T1 為墙钟信封 vs 字面 identical；T14 為 additive 註冊 vs 守衛 set-equality）。同義改寫才視作同一 finding；本條非 SC-002 的同義改寫，是另一條 SC 上的另一處不可滿足字面。
+2. **「復發」之定義（003 R3-F01 判例，003 台賬 L141）**：復發＝**已閉合指紋所承載之缺陷再報**；同族新instance＝新指紋＋旗標承接。T1 已修復閉合（spec L147–149 audit-trail 實測在案）且其缺陷未再報；SC-005 缺陷此前从未被報告——屬家族第 3 個 instance 的首報，非 T1 復發。若判 T1 復發 → strike=2，再發即三振 halt——但該判決將推翻 T1 已閉合之實證，無强理由不為（R3-F01 判例同旨）。
+3. **旗標目的保全**：家族旗標防的是「同族缺口無聲復發而 nominal strike 低放行」。本裁決不放松該防線：旗標繼續承接＋tripwire 明文化（見下），且**家族模式如實呈報**（見匯總節「家族模式觀察」）——003-H1／004-SC-002／004-SC-005 跨兩 feature 三例，系統性信號屬實，用戶能見性由 orchestrator 報告承載，不以 halt 代碼。
+4. **003 先例一致性**：003 R2-H1（同族語境）即以「新指紋 strike=1＋必修＋旗標承接＋明確升級觸發器」收口，未 halt；本裁決同構。
+
+**Tripwire（升級觸發器，任一命中 → 立即停止自動推進、halt、請示用戶）**：
+(i) 本 feature 出現第 4 個 unsatisfiable-acceptance instance（任何 SC/測試判据引用不可實現字面量，tasks/implement gate 或下輪 plan gate 再報）；
+(ii) T14 修復失敗——守衛矩陣無法以 additive-only 方式擴展（例如 stub 機制要求重寫既有 legs）；
+(iii) T1（SC-002）或 T14（SC-005）任一已修復缺陷再報。
+命中即按系统性復發處理，呈報完整復現史＋建議裁決（接受風險／按案回修／終止任務），等待用戶——與三振出局同程序。
+
+### 裁決行（v3 五欄；F1=spec-gap——根因在 spec.md 文本層（SC-005 字面 vs FR-022），與 T1 同族同類；F2–F9=plan-drift——target 全在 plan 階段產物層，參照物＝spec.md＋已採納 OQ＋契約自洽）
+
+```
+日期        | stage               | fingerprint | verdict | category
+2026-12-31 | boxer-check-plan-r1 | T14         | strike=1 必修 fix_now@plan-round2 — F1 實證成立（見取證基點）：SC-005 字面 vs FR-022/A14 additive 註冊 vs 守衛 set-equality 三方矛盾，忠實實現必紅；plan 零裁決 → gate-cheating 誘因。修＝boxer 四點全部採信：(1) 核准守衛矩陣更新明文入 plan（按測試自身失敗訊息協議：新增三工具條目＋WorkflowService stub 擴展；僅增不刪、既有六工具斷言 byte-verbatim）；(2) 明文禁止弱化 set-equality 斷言／移除或置換 surface-freeze 測試／將新工具排除於枚舉（規則 10 對銷點——implement 階段違背＝halt 級）；(3) SC-005 合規措辭修正——spec 單行 audit-trail note（SC-002 L149 風格；本裁決明文授权 rework run 做此有界 spec delta）：守衛矩陣更新＝核准例外、既有工具 wire 行為零 delta、判据矛盾修正而非放寬留痕；(4) Project Structure tests/ 補列 test_tool_boundary_errors.py（modify）。護欄：additive-only 不成立→停下升級（tripwire ii）。路由偏離：spec-gap 默認 rework:specify，併入本 rework:plan 輪（理由見匯總節）。 | spec-gap
+2026-12-31 | boxer-check-plan-r1 | T15         | strike=1 必修 fix_now@plan-round2 — F2 實證成立：OQ-001 已採納（precheck|metrics|retro；「期間按新值先行使用」）＋live ledger 14/55 行用新值；plan 釘 11 值、無 follow-up → 工具上線即拒工作流自身機械 run，違背 feature 存在理由。修：data-model §1＋ledger-contract §2 validation enum 11→14 值（消耗 OQ-001 已採納決定，非新範圍決定；A13 規範內容「validation 跟隨 ledger 契約集合、其他名屬契約變更」不動）＋follow-up register 條目（feature 收尾後兩階段 propose 更新 ledger skill 契約枚舉——Principle II、OQ-001 prompt_fix_candidate、需用戶同意）。實測背書：55 行 stage 全部 ∈ 14 值集且 id 全部 well-formed → 修後 live ledger 全數合规。不得重開 OQ-001 已裁決定。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T16         | strike=1 必修 fix_now@plan-round2 — F3 實證成立：degraded-sum-exclusion 與 sum-consistency 對 contract-legal 記錄（duration_s 非 null＋tokens null＋notes 非空）不相容 → SC-004 golden fixture 必紅。修：participation rule 三句釘死——(a) token sums 取各字段全部 non-null 值（degraded 無 token 數據→貢獻為零，係自動結果非排除規則）；(b) duration sums 含全部 non-null duration_s（degraded 與否——已報告之真實數據，排除即破壞 sum-consistency）；(c) top-N ranking metric（token_sum_reported）需四字段齐备→degraded 自然缺席，明文 stated。sum-consistency 定義＝aggregates＝per-run fold 值之和、null 跳過。data-model §7「degraded runs contribute no data and are excluded from sums」句改寫；SC-004 fixture 設計須涵蓋觸發矛盾之記錄類。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T17         | strike=1 必修 fix_now@plan-round2 — F4 實證成立：flock 取得先於存在性檢查 → WORKFLOW_NOT_FOUND 拒絕路徑创建 dir＋lock file，違反 §6 zero-writes 表頭與 FR-011 創建紀律。修：§7 釘 pre-lock 純序列——(1) containment 解析（純、無 writes，FR-009 紀律不動）；(2) 非 run_dispatched 型先 stat ledger 存在性，absent ⇒ WORKFLOW_NOT_FOUND、零创建（無 dir、無 lock file）；(3) 僅決定繼續時才取得 lock 並走完整 in-boundary 序列。TOCTOU 註明：stat 與 lock 之間 ledger 被並发创建→in-boundary 重檢发现即正常繼續（拒絕以決策點之 absence 為条件，race-safe）。§6 表 WORKFLOW_NOT_FOUND 行加「(stat pre-lock; zero creation)」。注意與 D-04 之別：boxer 守住 D-04 flock 語義不覆盖本 seam，下輪不可混同。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T18         | strike=1 必修 fix_now@plan-round2 — F5 實證成立：max(∅) 未定義 → 首輪 round 語義漂移。修：data-model §3＋ledger-contract §6 round 行補釘「task 無既有 rounds ⇒ round MUST = 1（max(∅) := 0 約定）；其他首輪值 ⇒ WORKFLOW_ROUND_VIOLATION（cause：round≠max+1）」；cap ≤3 不動。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T19         | strike=1 必修 fix_now@plan-round2 — F6 實證成立：terminal_runs=0（早期工作流常態）未釘 → ZeroDivisionError→INTERNAL_ERROR 誤路由。修：data-model §7＋surface §2.1.6 補釘「terminal_runs = 0 ⇒ failure_rate = 0.0（denominator 0 alongside；不執行除法）」——確定性、無 INTERNAL_ERROR 縫。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T20         | strike=1 必修 fix_now@plan-round2 — F7 實證成立：「corrupt line carries no extractable key — it can neither match nor hide a duplicate」為假絕對（key 字段 well-formed 之 corrupt 行 hide 其 key）。PROCEED 裁決維持（over-refusal 替代案不健全；強制 WORKFLOW_LEDGER_CORRUPT warning 使後果 fail-visible）。修：data-model §6 表＋plan §N2 理由句改寫為誠實版——窄例顯式承認（corrupt ledger 下冪等可能 append 同 effective-key 第二行）、後果＋warning 可見性＋residual risk until manual repair (A12) 明文。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T21         | strike=1 必修 fix_now@plan-round2 — F8 實證成立：§2.2 example 缺 §7 表釘四字段（constitution_hash/skill_version/anchor/blocked_by）＋notes 分歧 → 兩 shape 文件 disagrees。修：example 與 §7 表 byte 對齊（補四字段；notes 分歧二選一寫死——建議 §7 表補 notes 行，degraded notes 之 per-run 歸宿；或 example 標 non-normative 指針 §7，建議前者——example 為 machine-matchable surface）。 | plan-drift
+2026-12-31 | boxer-check-plan-r1 | T22         | strike=1 必修 fix_now@plan-round2（**與 T15 同輪協調落地**）— F9 實證成立：corrupt 定義僅釘 parse＋type-check，envelope 契約格式違規（id regex／enum membership）落分類真空 → fold/id-derivation 行為未定義。修：corrupt 定義扩展為「JSON parse fails OR type-check fails OR envelope 契約格式違規（event_id ^e\\d{4}$、run_id ^r\\d{3}$、type ∈ 7 值集、stage ∈ **T15 後 14 值集**）」；格式違規行按 corrupt 處理，N2 分類表原樣適用（fold-dependent fail-closed／identity-level proceed＋warning）。**協調硬约束**：枚舉檢查必须用 14 值集——用 11 值集則本 feature 自身台賬（14 行 precheck/metrics）自我 corrupt（實測背書：55 行全部 well-formed 且 ∈ 14 值集，兩修同落則 live ledger 清洁）。替代案（可接受但須明文）：維持窄 corrupt 定義＋第三類「well-formed-but-nonconforming」之 fold 行為釘死（確定性 bucket＋warning）；但扩展為與 FR-020/N2 fail-closed 姿態一致之紀律讀法，建議案。 | plan-drift
+```
+
+### 範圍邊界裁決（HYPERDRIVE 高風險審視記錄）
+
+1. **SC-005 措辭修正（T14）＝判据矛盾修正，非驗收放寬**——dispatch 契約將「增刪 FR/SC 或驗收條件調整」列 high 風險須請示；本裁決判定**不構成**調整、自動推進授权成立：(a) 不增刪任何 FR/SC；(b) 驗收實質（既有表面零回退＋全部 pre-feature 測試綠）全部保全且**增强**——三新工具進入同一凍結矩陣（守衛更強非更弱），既有六工具斷言 byte-verbatim、wire 行為零 delta；(c) 不可滿足字面（「without modification」與 FR-022/A14 unconditional 註冊不相容）改為可滿足措辭＋明文核准例外＋明文 anti-gate-cheating 禁止（規則 10 對銷）——與 T1 處理同構；(d) 先例：T1（本 feature specify 階段，裁決見上節範圍邊界裁決）與 003-H1（同族）均以文字修補在 HYPERDRIVE 下收口、未請示用戶。**升級觸發器**：additive-only 扩展不成立（守衛 stub 機制要求重寫既有 legs）→ 立即停止並升級請示，不得靜默放寬或繞過守衛。
+2. **T15 枚舉扩展（11→14）＝消耗已採納決定，非新範圍決定**——OQ-001 為 precheck 階段已_resolution（HYPERDRIVE-auto 採納）；plan 階段漏消耗屬 plan-drift，修補＝把已採納決定落地到 plan 產物；A13 規範內容不動、skill 契約文本不改（收尾後兩階段 propose，OQ-001 自身條款）。不涉及 FR/SC 增刪 → 不需請示。
+3. **其餘 7 條（T16–T22）均為契約單行補釘**——無 FR/SC 增刪、無已裁決定重開、無驗收條件變動。
+4. **本輪裁決零範圍變更**：無 FR/SC 增刪、無 OQ 已裁決定重開（OQ-005/OQ-008/OQ-001 皆僅消耗）、唯一 spec 層 delta＝T14 之單行 audit-trail note（本裁決明文授权，SC-002 note 同風格，可審計）。**無 high 風險停等項。**
+
+### 本輪裁決匯總
+
+- **Action**: `rework:plan`（round 2）。**9/9 必修**（1 blocking HIGH T14＋8 absorb）；記錄不阻塞 0；駁回 0（Dismissed: 0）——9 條經逐條實讀核對全部屬實。
+- **LOW 項處置裁決理由**（與 specify-r1 同一裁決邏輯，第 4 次適用）：F4–F9 雖 LOW，全數 fix-in-rework 而非記錄不阻塞——(1) rework 本輪必然發生（T14 blocking），修補成本≈一行文字/條；(2) 003 MO1 教訓（記錄未修→下輪 gate 復報→strike 升级）；(3) 不修則下輪 boxer gate 大概率復報，strike 積累徒增。
+- **三振狀態**：T14–T22 全部 strike=1（plan 階段指紋首立），**無出局項**，無 known-issues 升級。既有台賬：specify 階段 T1–T13 行不動；T1 修復閉合屬實（spec L147–149 實測）。
+- **路由偏離記錄（T14，SOP 要求明文化）**：category=spec-gap，默認映射 rework:specify；本輪裁決併入 rework:plan 單輪。理由：(i) 修復實質點全在 plan 產物（守衛裁決／Testing-strategy／Project Structure）；(ii) spec delta 僅單行 audit-trail note（SC-002 note 先例）；(iii) 拆 rework:specify→rework:plan 為單行 note 燒一個 gate 週期、無額外安全收益；(iv) 參照物鏈保全——note 是**更新**較早階段產物（spec），非 plan 覆蓋 spec。授權範圍：rework run 僅可做該單行 note，不得做其他 spec 編輯；note 無法保全驗收實質→停下升級。
+- **攻擊過但未推翻**：boxer 主干清單（D-04/D-06/P1–P12/錯誤碼零碰撞/ledger v3 對齊/N1/N3）與 triage 實讀一致，下輪 gate 勿復報；唯 T17 之拒絕路徑创建縫不在 D-04 閉合範圍內（不同 seam），下輪兩者在場。
+- **家族模式觀察（呈報 orchestrator → 用戶能見性，非 halt 理由）**：unsatisfiable-acceptance 家族跨兩 feature 已三例——003-H1（closed）、004-SC-002/T1（closed）、004-SC-005/T14（本輪修）。系統性信號屬實：spec 撰寫管線反覆产生「忠實實現不可滿足」之驗收字面。建議：(a) orchestrator 向用戶之 run 報告中如實呈報本觀察；(b) tripwire 已上膛（見家族歸屬裁決節）——第 4 例即 halt；(c) tasks/implement 階段 rework run 與 implement run 須執行「每條驗收判据忠實可 satisfiable」自檢（T1 旗標之延伸義務，本輪再次生效）。
+
+### rework:plan 必修範圍（production-ready 修復指引，供 orchestrator dispatch rework run；逐條＝上方裁決行展開；T14 最優先）
+
+1. **T14/F1（blocking，最優先）**：
+   - plan.md §Testing-strategy regression 行：「existing suites UNMODIFIED」改為裁決後措辭——既有 wire 表面零 delta＋全部 pre-feature 測試通過，唯一核准例外＝test_tool_boundary_errors.py 守衛矩陣之 additive 扩展（按該測試自身失敗訊息協議）。
+   - plan.md 新增裁決小節（或 D-01 扩展）：(a) 核准守衛矩陣更新——REQUIRED_PARAMS＋TOOL_METHOD 新增三工具條目、stub 機制扩展至 WorkflowService 構建；**僅增不刪**：既有六條目斷言 byte-verbatim、set-equality 不弱化、surface-freeze 測試不移除不置換、新工具不排除於枚舉；(b) 明文禁止清單（規則 10 對銷點）：弱化等值斷言／移除或置換守衛測試／envelope shape 漂移——implement 階段違背＝halt 級 gate-cheating；(c) 實測背書入文：全倉唯一 set-equality 凍結＝test_tool_boundary_errors.py；e2e 側為 subset 斷言（test_streamable_http.py），additive 安全。
+   - spec.md SC-005：單行 audit-trail note（SC-002 L149 風格）——合規條款重述（全部 pre-feature 測試通過；唯一核准例外＝守衛矩陣 additive 扩展、既有斷言 verbatim、禁止弱化/移除）＋矛盾來源（FR-022/A14 vs without-modification 字面）＋「判据矛盾修正而非放寬」留痕＋出處（本台賬 T14 裁決）。**本裁決明文授权此唯一 spec delta。**
+   - plan.md Project Structure tests/ 塊：補列 `test_tool_boundary_errors.py  # MODIFY（T14 核准之 additive 守衛矩陣扩展）`。
+   - tasks.md 下游（note 給 orchestrator）：守衛矩陣更新為獨立任務，按 003 H1 附帶先例在 tasks deliverables 列明被修改 legacy 測試之反轉理由。
+2. **T15/F2**：data-model §1 stage 行＋ledger-contract §2 stage enum：11→14 值（＋precheck|metrics|retro），引 OQ-001 已採納 resolution（「期間按新值先行使用」）為據；A13 規範內容不動；plan §Observations 補 follow-up 條目：feature 收尾後經 Principle II 兩階段 propose 更新 ledger skill 契約枚舉（需用戶同意；OQ-001 prompt_fix_candidate）。不得重開 OQ-001。
+3. **T16/F3**：data-model §7 aggregates 句＋surface §2.2 semantics-pins 改寫為 T16 裁決行 a/b/c 三句 participation rule；sum-consistency 定義＝per-run fold 值之和、null 跳過；SC-004 fixture 設計備註涵蓋「duration 非 null＋tokens null」記錄類。
+4. **T17/F4**：ledger-contract §7 補 pre-lock 純序列（containment→stat→決定繼續才取 lock）＋TOCTOU 註明；§6 表 WORKFLOW_NOT_FOUND 行加「(stat pre-lock; zero creation)」。
+5. **T18/F5**：data-model §3＋ledger-contract §6 round 行補「無既有 rounds ⇒ round MUST = 1（max(∅) := 0）；其他首輪值 ⇒ WORKFLOW_ROUND_VIOLATION」。
+6. **T19/F6**：data-model §7＋surface §2.1.6 補「terminal_runs = 0 ⇒ failure_rate = 0.0（denominator 0 alongside；不執行除法）」。
+7. **T20/F7**：data-model §6 表＋plan §N2 理由句改寫誠實版（窄例承認＋後果＋warning 可見性＋residual risk A12）；PROCEED 裁決不動。
+8. **T21/F8**：surface §2.2 example 與 data-model §7 表 byte 對齊——補 constitution_hash/skill_version/anchor/blocked_by；notes 分歧二選一寫死（建議 §7 補 notes 行）。
+9. **T22/F9**：data-model §6 corrupt 定義扩展（parse OR type-check OR envelope 契約格式違規：id regex＋type 7 值集＋stage **14 值集**）；N2 分類表原樣適用。**與 T15 同輪落地、枚舉集取 14**（否則 live ledger 自我 corrupt——實測背書已入取證基點）。替代案可接受但須明文（見裁決行）。
+
+**rework run 自檢清單**：(a) 9/9 逐條對銷——每條 finding 在修訂後產物中有可指認落點（specify-r2 同紀律）；(b) 範圍紀律——不增刪 FR/SC、不重開 OQ-001/OQ-005/OQ-008、T14 護欄生效（additive-only 不成立→停下升級）、唯一 spec delta＝SC-005 note；(c) 交叉一致性——stage enum 三處（data-model §1／ledger-contract §2／T22 corrupt 檢查）同值 14；§2.2 example ≡ §7 表；round/failure_rate 規則 data-model 與契約逐字一致；zero-write 順序 §6/§7 一致；(d) T14 家族自檢——修訂後 plan 每條驗收/測試宣稱問一遍「忠實實現可 satisfiable 嗎」（本家族已烧兩輪，第三次即 halt）；(e) live-ledger sanity——修後 enum＋格式規則對本 feature 自身 events.jsonl（55 行）核驗零自我 corrupt。
+
+### Follow-up register 增補（r012 新增；既有 register 行不動）
+
+| 項目 | 去向 | 內容 |
+|------|------|------|
+| OQ-001 server-enum 對齊 | feature 收尾後兩階段 propose | ledger skill 契約 stage 枚舉 11→14（Principle II propose→apply、用戶同意；OQ-001 prompt_fix_candidate）——T15 裁決 |
+| T14 家族 tripwire | tasks/implement gate | unsatisfiable-acceptance 第 4 例／T14 additive-only 失败／T1・T14 缺陷再報 → halt＋請示用戶（見家族歸屬裁決節） |
+| 守衛矩陣任務理由 | tasks | test_tool_boundary_errors.py 修改之反轉理由列 tasks deliverables（003 H1 附帶先例） |
+| T22↔T15 協調 | rework:plan 同輪 | corrupt 定義之枚舉檢查必須取 14 值集——同輪落地、自檢清單 (c)/(e) 覆蓋 |
+
+### 裁決報告（machine-readable，交 orchestrator）
+
+```json
+{"action": "rework:plan", "round": 2, "findings": [
+  {"id": "F1", "category": "spec-gap", "fingerprint": "T14", "verdict": "fix-in-rework", "deviation_reason": "spec-gap 默認 rework:specify；併入 rework:plan 單輪＋有界單行 SC-005 audit-trail note（SC-002 先例；裁決明文授权）——修復實質點全在 plan 產物"},
+  {"id": "F2", "category": "plan-drift", "fingerprint": "T15", "verdict": "fix-in-rework"},
+  {"id": "F3", "category": "plan-drift", "fingerprint": "T16", "verdict": "fix-in-rework"},
+  {"id": "F4", "category": "plan-drift", "fingerprint": "T17", "verdict": "fix-in-rework"},
+  {"id": "F5", "category": "plan-drift", "fingerprint": "T18", "verdict": "fix-in-rework"},
+  {"id": "F6", "category": "plan-drift", "fingerprint": "T19", "verdict": "fix-in-rework"},
+  {"id": "F7", "category": "plan-drift", "fingerprint": "T20", "verdict": "fix-in-rework"},
+  {"id": "F8", "category": "plan-drift", "fingerprint": "T21", "verdict": "fix-in-rework"},
+  {"id": "F9", "category": "plan-drift", "fingerprint": "T22", "verdict": "fix-in-rework", "note": "與 T15 同輪協調——corrupt 枚舉檢查取 14 值集"}
+], "strikes": {"T14": 1, "T15": 1, "T16": 1, "T17": 1, "T18": 1, "T19": 1, "T20": 1, "T21": 1, "T22": 1},
+"three_strike_out": false, "scope_changes": false, "user_escalation_required": false,
+"family_flag": "unsatisfiable-acceptance：tripwire 上膛（第 4 例／additive-only 失败／已修缺陷再報 → halt）；家族模式觀察已呈報 orchestrator"}
+```

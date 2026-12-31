@@ -1,9 +1,9 @@
 # hyperdrive-state — 004-mcp-workflow-tools
 
-- 當前階段與 gate 狀態：**specify 階段 CLOSED**（gate PASS, blocking=0）；metrics 批量回填（r008）執行中；下一步 commit＋plan
+- 當前階段與 gate 狀態：specify CLOSED＋checkpoint commit e8a39c0 入庫；**plan 階段（r010）執行中**
 - HYPERDRIVE 模式：ON（全自動）
-- 各階段輪次／attempt：precheck ✓；specify r1 failed→triage→r2 ✓（gate PASS）；triage ✓；boxer r1 ✓ FAIL 裁決／r2 ✓ PASS 裁決；metrics r004 ✓ r008 running
+- 各階段輪次／attempt：precheck ✓；specify ✓（commit e8a39c0）；plan r010 failed（boxer r1：F1 SC-005）→ triage r012 ✓（rework:plan，T14 新指紋、tripwire 上膛）→ r013 rework ✓（9/9 對銷、spec 僅單行 SC-005 note、無升級）；boxer r011 ✓；boxer-check-plan r014 ✓（r2 gate PASS）→ **plan CLOSED**；metrics 回填 r015 running
 - 累計 token 消耗：uncached burn 484,605（feature 預算 600k 的 81%）；**stage 超支**：specify+boxer-check 350,752／150k（234%）→ 規則 16 halt，待用戶裁決
 - 未解決問題摘要：OQ-001（stage 枚舉扩展）、OQ-002（命名驗證需解析 .data.title；r001/r002 named=false 為誤報，實際已命名）｜原摘要：OQ-001（stage 枚舉缺 precheck/metrics/retro——自動採納扩展，落地留收尾後）
-- 下一步動作：r008 回填 → commit spec 產物（r006·specify 身份，speckit-git MEMORY 規範）→ dispatch plan（N1/N2/N3 carry-to-plan 入 prompt）
-- Token Budget（提議值，用戶可改）：run 40k / stage 150k / feature 600k（data source: metrics_backfilled）
+- 下一步動作：r015 回填 → commit plan 產物（r013·plan 身份）→ dispatch tasks（R2-F1/F2/F3 作 absorb 任務入 tasks.md；boxer 預列 5 攻擊點入 implement prompt）
+- Token Budget：**用戶裁決（2026-12-30）降為參考值、不強制**——specify 超支 234%＋feature 81% 已呈報，裁決「繼續不強制」；消耗繼續如實回填與呈報（原提議 run 40k/stage 150k/feature 600k 留檔）
