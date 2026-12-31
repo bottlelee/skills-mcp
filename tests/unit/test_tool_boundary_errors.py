@@ -132,6 +132,15 @@ REQUIRED_PARAMS: dict[str, tuple[str, ...]] = {
     # run_dispatched auto-allocation, ledger-contract §4), hence NOT
     # boundary-required.
     "workflow_record_event": ("feature", "stage", "type", "payload"),
+    # 004/T016 (D-16(a) additive entry): re-derived from the actual
+    # build_server() registration (server.py L452–458) per this module's own
+    # surface-freeze failure-message protocol — param_spec
+    # {"report": (str, ...)}: the SINGLE `...`-sentinel-declared param,
+    # UNCONDITIONALLY required per gate-verdict-contract.md §1 L9 (no
+    # legitimate-omission path — contrast record_event's run_id, whose
+    # nullable omission is ledger-contract §4), hence the boundary-required
+    # set is exactly ("report",).
+    "workflow_parse_gate": ("report",),
 }
 # tool -> SkillsService method that the registration binds (hermetic stubbing)
 TOOL_METHOD = {
@@ -145,6 +154,10 @@ TOOL_METHOD = {
     # WorkflowService.record_event (server.py L425) — note the stub target
     # class differs from the legacy six (dispatch via TOOL_TARGET below).
     "workflow_record_event": "record_event",
+    # 004/T016 (D-16(a) additive entry): the registration binds
+    # WorkflowService.parse_gate (server.py L452) — note the stub target
+    # class differs from the legacy six (dispatch via TOOL_TARGET below).
+    "workflow_parse_gate": "parse_gate",
 }
 
 # 004/T012 — tool -> service class the registration binds (hermetic stub
@@ -166,6 +179,10 @@ TOOL_TARGET: dict[str, type] = {
     "search_skills": SkillsService,
     "list_proposals": SkillsService,
     "workflow_record_event": WorkflowService,
+    # 004/T016 (D-16(a) additive entry): rides T012's pre-adjudicated
+    # dispatch — WorkflowService is already an established stub target, so
+    # NO mechanical stub-loop extension is needed (tripwire ii not fired).
+    "workflow_parse_gate": WorkflowService,
 }
 REGISTERED_TOOL_NAMES = frozenset(REQUIRED_PARAMS)
 
