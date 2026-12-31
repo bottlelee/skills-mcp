@@ -682,7 +682,9 @@ class SkillsService:
             if mc.relation in ("duplicate", "subcase"):
                 mw.append(f"相似既有 skill（{mc.relation}）: {mc.name} ({mc.scope}) — {mc.suggestion}")
         res = validate_create(slug=skill_id, scope=scope, parsed=parsed,
-                              merge_warnings=mw)
+                              merge_warnings=mw,
+                              body_warn_bytes=self.config.body_warn_bytes,
+                              body_reject_bytes=self.config.body_reject_bytes)
         if not res.ok:
             raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
         depends_on = None
@@ -739,7 +741,9 @@ class SkillsService:
         new_version = int(cur_version) + 1 if bump else int(cur_version)
         parsed = split_markdown(content)
         if action == ACTION_UPDATE:
-            res = validate_update(slug=skill_id, parsed=parsed)
+            res = validate_update(slug=skill_id, parsed=parsed,
+                                  body_warn_bytes=self.config.body_warn_bytes,
+                                  body_reject_bytes=self.config.body_reject_bytes)
             if not res.ok:
                 raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
             # NO_CHANGE: the agent-owned content is identical to what is stored
@@ -963,7 +967,9 @@ class SkillsService:
         else:
             fm.pop("depends_on", None)
         new_parsed = ParsedSkill(frontmatter=fm, body=parsed.body)
-        res = validate_update(slug=skill_id, parsed=new_parsed)
+        res = validate_update(slug=skill_id, parsed=new_parsed,
+                              body_warn_bytes=self.config.body_warn_bytes,
+                              body_reject_bytes=self.config.body_reject_bytes)
         if not res.ok:
             raise ServiceError("VALIDATION_ERROR", "; ".join(res.errors))
         cur_version = int(parsed.frontmatter.get("version", 0) or 0)
@@ -1295,7 +1301,9 @@ class SkillsService:
 
         # Step 7 — create-side validator-family re-run (§C5 i-b) on the raw parsed
         # payload face: degraded values fail here; nothing in this path coerces.
-        verdict = validate_create(slug=slug, scope=scope, parsed=parsed)
+        verdict = validate_create(slug=slug, scope=scope, parsed=parsed,
+                                  body_warn_bytes=self.config.body_warn_bytes,
+                                  body_reject_bytes=self.config.body_reject_bytes)
         if not verdict.ok:
             raise ServiceError(
                 "RESTORE_REJECTED",

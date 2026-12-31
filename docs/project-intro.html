@@ -380,7 +380,7 @@ archived  (key, scope, skill_id, content, version, created, updated,
   <div class="grid g2">
     <div class="card"><h4>格式与内容校验</h4><ul style="font-size:13.5px;margin:8px 0 0">
       <li>slug 正则约束；所有路径 <code>resolve()</code> 后校验在 scope 根内（防 path traversal）</li>
-      <li>create：frontmatter 必填 name / description / tags；<code>name == slug</code> 强制；正文 &gt; 50KB 拒绝、&gt; 20KB warning（context 成本；撞 50KB 线同时是附件脚本 A′→方案 B 的迁移触发，见 §7）</li>
+      <li>create：frontmatter 必填 name / description / tags；<code>name == slug</code> 强制；正文 &gt; 50KB 拒绝、&gt; 32KB warning（context 成本；阈值可经 env 配置；撞 50KB 线同时是附件脚本 A′→方案 B 的迁移触发，见 §7）</li>
       <li>章节检查：缺「适用场景 / 步骤」→ warning（不阻断）</li>
       <li>create 时同名前缀 / 高相似名称 → 进 warnings</li>
     </ul></div>
@@ -426,7 +426,7 @@ archived  (key, scope, skill_id, content, version, created, updated,
     <tr><th>#</th><th>惯例（agent 遵循；server 不强制、不执行）</th></tr>
     <tr><td>1</td><td><strong>参数化</strong>：边段（取数 / 落地）的 run-specific 输入（日期 / tenant / 查询条件 / 输出去向）走 <code>argv</code>；中段是<strong>纯函数</strong>——只认 <code>$WORKDIR</code> 下的文件名、零硬编码（防污染规则的延伸）</td></tr>
     <tr><td>2</td><td><strong>段间数据合约写在 SOP、不写脚本</strong>：固定 <code>$WORKDIR</code>（<code>mktemp -d</code>）惯例；SOP 明写每段「读什么文件、写什么文件」；脚本只认 <code>$WORKDIR</code> 相对文件名</td></tr>
-    <tr><td>3</td><td><strong>大小闸门 = A′→B 迁移触发</strong>：body &gt; 20KB warning、&gt; 50KB 拒绝（既有固定常量、无新增配置）——A′ 是有上限的简易方案，非永久方案</td></tr>
+    <tr><td>3</td><td><strong>大小闸门 = A′→B 迁移触发</strong>：body &gt; 32KB warning、&gt; 50KB 拒绝（阈值可经 MCP_SKILLS_BODY_WARN_BYTES / MCP_SKILLS_BODY_REJECT_BYTES 配置）——A′ 是有上限的简易方案，非永久方案</td></tr>
     <tr><td>4</td><td><strong>边界</strong>：整条 pipeline = 一个 skill；若某中段是跨 pipeline 通用的 transform，日后或拆为独立 skill（merge_candidates 式判断）</td></tr>
   </table></div>
   <p><strong>执行与安全边界：</strong>MCP resource 不会自动执行——agent <code>resources/read</code> 取得脚本内容 → 自己写档 → 自己执行；<strong>server 绝不执行脚本</strong>。脚本是会被执行的代码（攻击面大于纯文字 SOP），故与 skill 内容走<strong>同一套</strong>两段式 propose / apply + client tool approval + 密钥扫描；用户 apply 时已 review 整包 diff = 信任锚点。</p>
@@ -712,7 +712,7 @@ make build-offline  # 离线正式 image（本环境部署以此为准）</code>
     <tr><td><code>ARCHIVE_NOT_FOUND</code></td><td>restore 目标归档快照不存在，或已超保留期（默认 180 天）被 GC</td></tr>
   </table></div>
   </details>
-  <details><summary>B · 环境变量（14 项）</summary>
+  <details><summary>B · 环境变量（16 项）</summary>
   <div class="twrap"><table>
     <tr><th>环境变量</th><th>默认</th><th>说明</th></tr>
     <tr><td><code>MCP_SKILLS_STORE</code></td><td><code>local</code>（镜像内 <code>sqlite</code>）</td><td>存储后端：local / sqlite</td></tr>
@@ -730,6 +730,8 @@ make build-offline  # 离线正式 image（本环境部署以此为准）</code>
     <tr><td><code>MCP_SKILLS_ARCHIVE_KEEP_DAYS</code></td><td><code>180</code></td><td>归档快照保留天数（GC，0=不限；§3.10）</td></tr>
     <tr><td><code>MCP_SKILLS_HTTP_PORT</code></td><td><code>9527</code></td><td>HTTP 模式监听端口</td></tr>
     <tr><td><code>MCP_SKILLS_HTTP_TOKEN</code></td><td>未设置（不认证）</td><td>设置后 /sse 与 /mcp 要求 Bearer token（/health 豁免）</td></tr>
+    <tr><td><code>MCP_SKILLS_BODY_WARN_BYTES</code></td><td><code>32768</code></td><td>skill body 大小 warning 阈值（字节；warn &gt; reject 时拒绝加载配置）</td></tr>
+    <tr><td><code>MCP_SKILLS_BODY_REJECT_BYTES</code></td><td><code>51200</code></td><td>skill body 大小硬拒绝阈值（字节）</td></tr>
   </table></div>
   </details>
   <details><summary>C · skill.md 骨架</summary>

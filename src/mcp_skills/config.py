@@ -62,6 +62,12 @@ class Config:
     archive_keep_days: int
     http_port: int
     http_token: str | None
+    # body size gates (design §3.11 item 3): warn threshold and hard-reject
+    # threshold in bytes. ``warn > reject`` fails config load (see
+    # ``load_config``) — a body can never be "too large to store" while still
+    # fitting the warning band.
+    body_warn_bytes: int
+    body_reject_bytes: int
     # FR-009 containment root for feature ledgers (FR-025 knob
     # ``MCP_SKILLS_WORKFLOW_ROOT``). Canonicalized (symlinks resolved) ONCE at
     # ``load_config()`` time and frozen here — a mid-life cwd change can never
@@ -112,6 +118,17 @@ def load_config() -> Config:
     workflow_raw = _get_str("MCP_SKILLS_WORKFLOW_ROOT", None)
     workflow_root = Path(workflow_raw or Path.cwd()).resolve()
 
+    # Body size gates (design §3.11 item 3). Cross-check fail-closed, same
+    # style as the unknown-STORE check above: a warn threshold above the
+    # reject threshold would be self-contradictory (everything rejected would
+    # also be "warned"), so refuse to load.
+    body_warn_bytes = _get_int("MCP_SKILLS_BODY_WARN_BYTES", 32 * 1024, lo=1024)
+    body_reject_bytes = _get_int("MCP_SKILLS_BODY_REJECT_BYTES", 50 * 1024, lo=1024)
+    if body_warn_bytes > body_reject_bytes:
+        raise ValueError(
+            f"MCP_SKILLS_BODY_WARN_BYTES ({body_warn_bytes}) must not exceed "
+            f"MCP_SKILLS_BODY_REJECT_BYTES ({body_reject_bytes})")
+
     return Config(
         store=store,
         home=home,
@@ -144,5 +161,7 @@ def load_config() -> Config:
         archive_keep_days=_get_int("MCP_SKILLS_ARCHIVE_KEEP_DAYS", 180, lo=0),
         http_port=_get_int("MCP_SKILLS_HTTP_PORT", 9527, lo=1, hi=65535),
         http_token=_get_str("MCP_SKILLS_HTTP_TOKEN", None),
+        body_warn_bytes=body_warn_bytes,
+        body_reject_bytes=body_reject_bytes,
         workflow_root=workflow_root,
     )

@@ -16,8 +16,11 @@ import yaml
 # slug: ^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 
-# body size gates (bytes). Fixed constants, no config (design §3.11 item 3).
-BODY_WARN_BYTES = 20 * 1024
+# body size gates (bytes). Defaults only — the service overrides them from
+# config (``MCP_SKILLS_BODY_WARN_BYTES`` / ``MCP_SKILLS_BODY_REJECT_BYTES``);
+# the names stay importable for tests and as the documented defaults
+# (design §3.11 item 3).
+BODY_WARN_BYTES = 32 * 1024
 BODY_REJECT_BYTES = 50 * 1024
 
 # required section headers (design §3.2 / §7)
@@ -288,8 +291,15 @@ def validate_create(
     scope: str,
     parsed: ParsedSkill,
     merge_warnings: list[str] | None = None,
+    body_warn_bytes: int | None = None,
+    body_reject_bytes: int | None = None,
 ) -> ValidationResult:
-    """Validate a *create* proposal's raw content (design §7)."""
+    """Validate a *create* proposal's raw content (design §7).
+
+    ``body_warn_bytes`` / ``body_reject_bytes`` override the module defaults
+    (design §3.11 item 3); ``None`` ⇒ use ``BODY_WARN_BYTES`` /
+    ``BODY_REJECT_BYTES``.
+    """
     res = ValidationResult(ok=True)
     fm = parsed.frontmatter
 
@@ -318,15 +328,18 @@ def validate_create(
 
     _validate_depends_on(res, slug, fm)
 
+    warn = BODY_WARN_BYTES if body_warn_bytes is None else body_warn_bytes
+    reject = BODY_REJECT_BYTES if body_reject_bytes is None else body_reject_bytes
+
     body = parsed.body
     body_len = len(body.encode("utf-8"))
-    if body_len > BODY_REJECT_BYTES:
+    if body_len > reject:
         res.errors.append(
-            f"body too large: {body_len} bytes > {BODY_REJECT_BYTES} "
+            f"body too large: {body_len} bytes > {reject} "
             f"(consider moving to an independent asset, design §3.11)")
-    elif body_len > BODY_WARN_BYTES:
+    elif body_len > warn:
         res.warnings.append(
-            f"body large: {body_len} bytes > {BODY_WARN_BYTES}; "
+            f"body large: {body_len} bytes > {warn}; "
             "consider splitting (design §3.11)")
 
     body_lower = body.lower()
@@ -349,10 +362,15 @@ def validate_update(
     *,
     slug: str,
     parsed: ParsedSkill,
+    body_warn_bytes: int | None = None,
+    body_reject_bytes: int | None = None,
 ) -> ValidationResult:
     """Validate an *update* proposal's raw content.
 
     ``name`` must still equal slug (design review D8); description required.
+    ``body_warn_bytes`` / ``body_reject_bytes`` override the module defaults
+    (design §3.11 item 3); ``None`` ⇒ use ``BODY_WARN_BYTES`` /
+    ``BODY_REJECT_BYTES``.
     """
     res = ValidationResult(ok=True)
     fm = parsed.frontmatter
@@ -371,14 +389,17 @@ def validate_update(
 
     _validate_depends_on(res, slug, fm)
 
+    warn = BODY_WARN_BYTES if body_warn_bytes is None else body_warn_bytes
+    reject = BODY_REJECT_BYTES if body_reject_bytes is None else body_reject_bytes
+
     body = parsed.body
     body_len = len(body.encode("utf-8"))
-    if body_len > BODY_REJECT_BYTES:
+    if body_len > reject:
         res.errors.append(
-            f"body too large: {body_len} bytes > {BODY_REJECT_BYTES}")
-    elif body_len > BODY_WARN_BYTES:
+            f"body too large: {body_len} bytes > {reject}")
+    elif body_len > warn:
         res.warnings.append(
-            f"body large: {body_len} bytes > {BODY_WARN_BYTES}; "
+            f"body large: {body_len} bytes > {warn}; "
             "consider splitting (design §3.11)")
 
     secrets = scan_secrets(_scan_text(parsed))

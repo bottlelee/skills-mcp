@@ -149,6 +149,8 @@ restorable.
 | `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP listen port |
 | `MCP_SKILLS_HTTP_HOST` | unset | HTTP bind address — **unset = loopback-only** (`127.0.0.1` + `::1`, dual-stack where available; non-loopback clients unreachable). A valid single IPv4/IPv6 address binds there exclusively (explicit operator decision ⇒ the governance limitations below apply in full); an invalid value fails startup with a clear error — no silent fallback |
 | `MCP_SKILLS_HTTP_TOKEN` | unset | optional Bearer token |
+| `MCP_SKILLS_BODY_WARN_BYTES` | `32768` | skill body size warning threshold (bytes; `warn > reject` fails config load) |
+| `MCP_SKILLS_BODY_REJECT_BYTES` | `51200` | skill body size hard-reject threshold (bytes) |
 | `MCP_SKILLS_WORKFLOW_ROOT` | server-process cwd at config load | Containment root for feature workflow ledgers: every ledger path must resolve inside it (canonicalized once at load; a mid-life cwd change cannot move it) |
 
 Retention knobs (`MCP_SKILLS_PROPOSAL_KEEP_DAYS`, `MCP_SKILLS_AUDIT_KEEP_DAYS`) are knob-controlled and default to unlimited (`0`): with the shipped defaults, GC prunes nothing regardless of record age. Deviation declaration (ships with this knob documentation; contracts §4 item 2): setting a positive retention value knowingly deviates from Constitution Principle II's permanent-retention guarantee and constitutes an explicit operator decision — the constitution text is not amended, and positive values resume the established age-cutoff GC semantics unchanged. C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".

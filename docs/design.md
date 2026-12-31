@@ -312,7 +312,7 @@ A′ 由此免費取得：一次 read 載入整條 pipeline、一個 diff 一併
 
 1. **參數化**：邊段（取數 / 落地）的 run-specific 輸入（日期 / tenant / 查詢條件 / 輸出去向）走 **argv**；中段是**純函數**——只認 `$WORKDIR` 下的檔名、零硬編碼。SOP「步驟」節寫「本次填哪些參數」。這是「防污染」規則的延伸（§7：不寫主機名 / 臨時路徑 / 一次性憑證）。
 2. **段間資料合約寫在 SOP、不寫腳本**：固定 `$WORKDIR` 慣例（`mktemp -d`）；SOP 明寫每段「讀什麼檔、寫什麼檔」；腳本只認 `$WORKDIR` 相對檔名、不認絕對路徑（順帶規避段間絕對路徑漂移）。
-3. **大小閘門 = A′→B 遷移觸發**：body（去 frontmatter）> `BODY_WARN_BYTES`（20KB）warning、> `BODY_REJECT_BYTES`（50KB）直接拒絕——既有固定常量、無新增配置。**撞 50KB 線即「該做 B」的信號**；A′ 是有上限的簡易方案、非永久方案。
+3. **大小閘門 = A′→B 遷移觸發**：body（去 frontmatter）> `BODY_WARN_BYTES`（預設 32KB）warning、> `BODY_REJECT_BYTES`（預設 50KB）直接拒絕——閾值可經 `MCP_SKILLS_BODY_WARN_BYTES` / `MCP_SKILLS_BODY_REJECT_BYTES` 配置（lo=1024；warn > reject 時拒絕載入 config）。**撞 50KB 線即「該做 B」的信號**；A′ 是有上限的簡易方案、非永久方案。
 4. **邊界**：整條 pipeline = 一個 skill。若某中段是**跨 pipeline 通用的 transform**，日後可能該拆成獨立 skill（merge / 邊界判斷、`merge_candidates` 思維），不屬 A′ 範圍。
 
 **執行與安全邊界（與現行分工一致）**
@@ -526,7 +526,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
 ## 7. 校驗與安全
 
 - **slug**：`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`；一切路徑構造 `resolve()` 後校驗在 scope 根目錄內，阻止 path traversal。**無 rename action**（改名 = delete + create）；update 時仍強制 frontmatter `name` == slug（review 定案 D8）。
-- **create 校驗**：frontmatter 必填（agent 提供）`name` / `description` / `tags`；`name` == slug；`scope` 須與目標 scope 參數一致（server 最終以參數為準填 canonical，§3.9）；**正文**（= 去掉 frontmatter 的 body，review 定案 D7）> 50KB 拒絕、> 20KB warning（context 成本）。
+- **create 校驗**：frontmatter 必填（agent 提供）`name` / `description` / `tags`；`name` == slug；`scope` 須與目標 scope 參數一致（server 最終以參數為準填 canonical，§3.9）；**正文**（= 去掉 frontmatter 的 body，review 定案 D7）> 50KB 拒絕、> 32KB warning（context 成本；閾值可配置，§3.11 慣例 3）。
 - **章節檢查**：缺「適用場景」/「步驟」→ warning（不阻斷）。
 - **去重**：create 時檢索同名前綴 / 高相似名稱，進 warnings（agent 需向用戶說明）。
 - **密鑰掃描**：正則命中（`sk-`、`AKIA`、`api[_-]?key\s*=`、`password\s*=`、PEM 頭等）→ warning；agent 必須隨 diff 一併展示；用戶確認後才可 apply。
@@ -791,7 +791,7 @@ podman run --replace -d --name skills-mcp --restart=always \
 |---|---|---|
 | G1 | 附件腳本走 **A′（整包內嵌）**：`skill.md` 的 `## 附件腳本` 節（每 stage 一個 `### stage-N` + fenced code）；單一 `content` 字串、一條 pipeline = 一個 skill；**非**獨立 asset resource | §3.11 |
 | G2 | **核心不變量**：版本化單位 = 整包（SOP + 全部 stage 腳本）、絕非單腳本（段間 I/O 合約、防漂移斷鏈）；由此免費取得一次 read / 一個 diff review 全 pipeline / 零 schema-store 變更 | §3.11 |
-| G3 | 四條慣例（agent 遵循、server 不強制不執行）：① 邊段 run-specific 參數走 argv、中段純函數只認 `$WORKDIR` 檔名零硬編碼（防污染延伸）；② 段間資料合約寫 SOP 不寫腳本 + `$WORKDIR`（`mktemp -d`）慣例；③ body >20KB warn / **>50KB 拒 = A′→B 遷移觸發**（既有常量、無新增配置）；④ pipeline = 一個 skill（通用中段 transform 日後或拆獨立 skill） | §3.11 |
+| G3 | 四條慣例（agent 遵循、server 不強制不執行）：① 邊段 run-specific 參數走 argv、中段純函數只認 `$WORKDIR` 檔名零硬編碼（防污染延伸）；② 段間資料合約寫 SOP 不寫腳本 + `$WORKDIR`（`mktemp -d`）慣例；③ body >32KB warn / **>50KB 拒 = A′→B 遷移觸發**（閾值可經 env 配置）；④ pipeline = 一個 skill（通用中段 transform 日後或拆獨立 skill） | §3.11 |
 | G4 | 執行 / 安全邊界：MCP resource 不自動執行，agent read→寫檔→自跑、**server 絕不執行**；腳本是執行碼、攻擊面更大，仍走同一兩段式 propose/apply + client approval + 密鑰掃描 | §3.11 / §7 |
 | G5 | **狀態 = 已落地**（2026-11-26）：`templates/skill.md` 註解式 `## 附件腳本` 骨架 + `instructions`（§4.1 / `server.py`）一句慣例 + `test_server_read.py` 兩處斷言；零 schema / store / 雙後端測試變更；離線容器內測試門禁綠（exit 0） | §3.11 |
 | G6 | **方案 B**（獨立 asset + 原子 bundle 版本化）暫不採用、列 **M8 級**後備；觸發 = 整包 >50KB 或需分階段 lazy load；成本 = domain model + 雙後端 storage primitive + 整包 diff/hash write path + 通知 + 雙後端測試 | §3.11 |
