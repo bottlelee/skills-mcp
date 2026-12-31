@@ -279,3 +279,21 @@
 - **finding**：events.jsonl lines 153–390（r031–r082 會話綁定腳本、37 對 session_bound／state_transition）使用五位 event_id（e00153–e00390）——違 `^e\d{4}$`（contract.py L126；data-model §6 class-3 corrupt、T22 裁決）。根因：manual append 腳本計數器格式錯（`e{eid:05d}`）、繞過 server 驗證——與 T25 同族（manual 路徑無驗證）。**實證**：`fold_ledger` 對真實台賬 fail-closed（ServiceError、line 153 起）——feature 自身 `workflow_query_metrics` 自 r082 起全失效（交付的 server 契約行為正確、是台賬 corrupt）。
 - **adjudication**：依 A12/N2（fold 錯誤路徑自身指定「repair is a manual/orchestrator decision」；HYPERDRIVE ON 自動採納建議項）——正規化 74 id（e00XYZ→e0XYZ）。依據：零撞號（4 位對應 id 不存在於台賬、實測確認）、零語義變更（440 事件全保留、順序不変、payload 不引用 event_id）、修復路徑為契約指定。全維度審計（event_id／run_id／type／stage）——唯一違規類、無其他項。
 - **record**：e0437（recovery_scan）＋修復 commit；e0440 補記 4135d98 commit_landed。**guardrail 延伸候選**：append 後驗證須含 event_id 格式檢查（現僅 parse＋唯一性＋stage／type 枚舉）——ledger skill 下一次提案同批處理；根因教訓＝驗證紀律須覆蓋「manual append 路徑繞過 server 驗證」的全部 envelope 維度。
+
+
+## T27 — A5 修復 batch 裁決与落地記録（orchestrator、2026-12-31）
+
+- **mandate**：用戶指示 2026-12-31「from 1 to 3, go」——post-close Hold 項全執行。本節記録 A5（T24 findings 修復 batch）。
+- **batch 構成**：r088（孫悟空、`52f71b4`：F1/F3/F4/F6/F7/F8 修復＋F2 契約明文＋F5 钉、mutant killed）＋r090（豬八戒、`ac973b9`：F7 addendum——ENAMETOOLONG 三表面收口、只包該 errno）；verifier r091（沙悟淨、唯読）；merge `b61010f`。
+- **裁決（triage、HYPERDRIVE ON 自動採納）**：
+  - **F2＝裁決＋契約明文、零行為改動**：recovery_scan unknown-run 豁免屬設計（recovery-time 事件職責；加 `_require_run` 破坏恢復語義）。契約 §6 clarification 行＋測試钉（ghost fold documented expected）。correction-of-record。
+  - **F3＝META 2KB 邊界延伸到 list 元素**：findings/blocked_by/artifacts 毎元素 ≤2KB＋拒絕消息 echo 截斷（≤200 字元、explicit marker）＋契約 §3.7 行。honoring spec L89 disk-exhaustion 理由。**残留未裁項（記録在案、属新裁決）**：list 長度（元素個数）無界；泛用型別拒絶消息大体积回顯；ROOT_ESCAPE 消息 `feature!r` echo 延伸。
+  - **F7＝included（含 r090 addendum）**：resolve 邊界 typed 映射（r088：WorkflowPathError、null-byte/symlink-loop）＋r090 実測収口三表面（register mkdir＋ledger step-0 stat＋query_metrics presence stat、後両者 ≤3.12 形态）。**只包 errno.ENAMETOOLONG**；其他 OSError（EACCES/ENOSPC/EROFS/ENOTDIR）verbatim 重抛（mask 系統錯誤代價大於收益、ENOTDIR 測試钉）。
+  - **F9＝無動作**（fold envelope 級験証即 data-model §6 模型、設計記録）。
+- **verification（r091）**：VERIFIER PASS——F1–F8＋addendum 全 CONFIRMED（52 攻撃腿：51 直接 PASS＋1 探測阈値誤報復核為非缺陷）；host suite 1268 passed；守衛矩陣零 diff＋41 passed；契約 strictly bounded（L36/L75 原文核験）；commit identity 核験（僅両 commit、无私货）。
+- **容器 gate（Constitution I）**：
+  - batch 树：**GREEN**——1261 passed＋7 by-design skipped＝1268、0 failed、exit 0、鏡像 `d26cea0691f8`（--no-cache）。**陳舊鏡像事故**：首跑 `make test` 鏡像树 predates r088（false-green [100%] 風険）——内容標記核験 verdict 前抓获；OQ-018＋backlog P3-09。
+  - 合并树（`b61010f`、含並行 actor 48a861d store 変更）：**GREEN**——1267 passed＋7 skipped＝1274、0 failed、exit 0、鏡像 `95d1dc6ca45c`（--no-cache）。整合態交付完整性維持。
+- **並行 actor 記録**：run 期間並行会话推進 master（630e7da mirror v23、48a861d store body-size limit 功能、c9dc315 mirror v24＋parallel-exec v2）——非本会话産物；merge 干净整合（与 A5 檔零交集）；合并树 gate 覆蓋整合態。
+- **残留事項（如実）**：上述 F3 三項；README「Project layout」樹未列 workflow 套件（T026 既存 carry-over）；gate 運行紀律：pytest 9.2 `-qq` 抑制摘要行——gate 証拠用 `-o addopts=""`；鏡像新鮮度紀律（OQ-018）修复前維持「判定前核験鏡像内容」。
+- **交付完整性**：修復後容器 gate 重跑＝交付判定継続有效；master 未 push。
