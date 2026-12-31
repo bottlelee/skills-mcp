@@ -84,7 +84,13 @@ class WorkflowPathError(Exception):
       returns the contained path instead — measured r088), path-too-long
       (``OSError``/ENAMETOOLONG where the runtime surfaces it): pre-fix
       these raw exceptions escaped to the wiring layer's blanket branch
-      (wire-safe, FR-021, but UNTYPED — no catalog code);
+      (wire-safe, FR-021, but UNTYPED — no catalog code). Addendum
+      (r090, measured 3.11/3.12/3.14): an over-long name passes
+      ``resolve()`` untouched — non-strict resolve stats NOTHING — so
+      the same caller-input class is typed at the boundary's stat/mkdir
+      surfaces instead (ledger.py ``_stat_typed`` / ``_mkdir_typed``;
+      other errnos stay raw — environment failures are not caller
+      input);
     * degenerate feature — empty string, ``"."``, or ANY value resolving to
       the workflow root ITSELF (``Path("") == Path(".")``): the ledger would
       be written at the root, outside any feature directory — the root is

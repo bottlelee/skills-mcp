@@ -148,6 +148,7 @@ interaction is introduced — N2 corrupt-line semantics belong to T022's matrix.
 """
 from __future__ import annotations
 
+import errno
 import json
 import re
 from collections import Counter
@@ -1498,3 +1499,163 @@ def test_t24_f8_empty_and_dot_feature_refused_zero_creation(wsf):
     # zero creation: no events.jsonl / lock file at the root
     assert not (root / LEDGER_NAME).exists()
     assert not (root / LOCK_NAME).exists()
+
+
+# ============================================================================
+# T24/F7 addendum (r090) — ENAMETOOLONG: the boundary's stat/mkdir surfaces
+# ============================================================================
+# r088 (52f71b4) closed the F7 raw-escape at the RESOLVE boundary: an
+# ENAMETOOLONG feature that ``resolve()`` surfaces becomes a typed
+# WORKFLOW_VALIDATION_ERROR. Measured (r088: 3.11/3.12/3.14; r090:
+# 3.12.16 container + 3.14.10 host): ``resolve()`` never surfaces it —
+# non-strict resolve stats NOTHING, missing trailing components pass
+# through untouched, containment holds. The FIRST syscalls that actually
+# surface ENAMETOOLONG are INSIDE the boundary:
+#   * the append-time ``feature_dir.mkdir`` — ALL measured runtimes raise
+#     (regardless of whether the root exists: a missing ancestor takes
+#     the parents-recursion and the retry still hits the over-long leaf);
+#   * the §7 step-0 / query presence ``Path.exists()`` — ≤3.12 raises
+#     the OSError, 3.14+ returns False (measured r090) — BUT only when
+#     the ancestor chain exists: a MISSING root short-circuits stat to
+#     ENOENT (ignored → False) on every runtime (measured r090 — the
+#     RED phase of this very batch caught it). The escape therefore
+#     needs the post-first-dispatch state (root exists), which is the
+#     standing state of a live server.
+# Both were raw OSErrors (wire-safe via the FR-021 blanket, but UNTYPED —
+# the same defect class the F7 finding names). This subsection pins the
+# closure: ENAMETOOLONG on either surface is a typed refusal; every OTHER
+# errno stays raw (environment failures are not caller input — masking
+# them would be wrong).
+
+LONG_FEATURE = "a" * 300   # > NAME_MAX (255) — measured r090: resolve
+                           # passes, stat (≤3.12) and mkdir raise
+
+
+def _runtime_stat_raises_enametoolong(existing_dir) -> bool:
+    """Probe THIS runtime's ``Path.exists()`` answer for an over-long name
+    under an EXISTING ancestor dir (the r088 F7 symlink-loop pattern —
+    assert against the behavior the RUNNING runtime actually has, never
+    against a version assumption). The ancestor MUST exist: a missing one
+    short-circuits stat to ENOENT → ``False`` on every runtime (measured
+    r090 — the probe must mirror the escaped state, not the hermetic one).
+    """
+    try:
+        (existing_dir / LONG_FEATURE / LEDGER_NAME).exists()
+    except OSError:
+        return True
+    return False
+
+
+def test_t24_f7_addendum_enametoolong_dispatch_typed_not_raw(wsf):
+    """T24 F7 addendum (r090) — the dispatch's RED test: a feature name
+    longer than NAME_MAX passes containment (resolve() is non-strict —
+    measured 3.11/3.12/3.14) and the FIRST syscall that surfaces
+    ENAMETOOLONG is the append-time ``feature_dir.mkdir`` (measured: host
+    3.14.10 + container 3.12.16) — pre-fix a RAW OSError escaped the
+    service layer (FR-021-compliant via the blanket branch, but untyped:
+    no catalog code for clients to branch on). Post-fix: typed
+    WORKFLOW_VALIDATION_ERROR on EVERY runtime (mkdir surfaces
+    ENAMETOOLONG on both measured versions — no version split on this
+    leg). Zero ledger bytes; the only possible residue is the empty root
+    itself (``mkdir(parents=True)`` creates it before the over-long leaf
+    fails — measured r090).
+    """
+    service, root = wsf
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, LONG_FEATURE, "r001", "run_dispatched", _dp())
+    assert excinfo.value.code == CODE_VALIDATION
+    # zero creation: no feature directory, no lock file, no ledger — the
+    # root itself may exist but stays EMPTY (parents-then-fail, above)
+    assert not root.exists() or list(root.iterdir()) == []
+
+
+def test_t24_f7_addendum_enametoolong_nondispatch_typed_not_raw(wsf):
+    """T24 F7 addendum (r090): the step-0 STAT leg — version-aware (the
+    r088 symlink-loop probe-then-assert pattern), in the ESCAPED state
+    (root exists — the standing state of a live server; with a missing
+    root every runtime answers ENOENT→False and the typed NOT_FOUND
+    refusal fires instead — measured r090):
+    * ≤3.12: ``Path.exists()`` raises ``OSError(ENAMETOOLONG)`` on the
+      pre-lock stat (measured container 3.12.16) — pre-fix a RAW OSError
+      escaped; post-fix typed WORKFLOW_VALIDATION_ERROR.
+    * 3.14+: ``exists()`` returns False (measured host 3.14.10) — the
+      PRE-EXISTING typed WORKFLOW_NOT_FOUND refusal (ledger absent — a
+      legal, typed answer for a feature that can never have one).
+    Either way the invariant is the same: NEVER a raw OSError. Zero
+    creation: the root stays EMPTY (no feature dir, no lock, no ledger).
+    """
+    service, root = wsf
+    root.mkdir(parents=True)        # post-first-dispatch state (above)
+    stat_raises = _runtime_stat_raises_enametoolong(root)
+
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, LONG_FEATURE, "r001", "session_bound", _sb())
+    expected = CODE_VALIDATION if stat_raises else CODE_NOT_FOUND
+    assert excinfo.value.code == expected
+    assert list(root.iterdir()) == []   # ZERO creation under the root
+
+
+def test_t24_f7_addendum_enametoolong_query_typed_or_empty(wsf):
+    """T24 F7 addendum (r090): the QUERY leg — the same version skew on
+    ``query_metrics``'s presence stat, in the escaped state (root exists
+    — with a missing root every runtime answers ENOENT→False and the P5
+    empty result fires instead — measured r090):
+    * ≤3.12: raw ``OSError(ENAMETOOLONG)`` escape (measured container
+      3.12.16) — post-fix typed WORKFLOW_VALIDATION_ERROR (the SAME
+      mapping as the containment step above: caller input, never raw).
+    * 3.14+: ``exists()`` returns False (measured host 3.14.10) — the P5
+      empty-result path (``ledger_present: false``, zeroed aggregates):
+      NOT an escape, unchanged behavior, nothing to close.
+    Zero creation either way (the query path never creates — FR-018).
+    """
+    service, root = wsf
+    root.mkdir(parents=True)        # post-first-dispatch state (above)
+    stat_raises = _runtime_stat_raises_enametoolong(root)
+
+    if stat_raises:
+        with pytest.raises(ServiceError) as excinfo:
+            service.query_metrics(LONG_FEATURE)
+        assert excinfo.value.code == CODE_VALIDATION
+    else:
+        res = service.query_metrics(LONG_FEATURE)
+        assert res["ok"] is True
+        assert res["ledger_present"] is False
+        assert res["runs"] == []
+    assert list(root.iterdir()) == []   # query is read-only (FR-018)
+
+
+def test_t24_f7_addendum_other_oserror_stays_raw(wsf):
+    """T24 F7 addendum (r090) — the boundary-discipline pin: ONLY
+    ENAMETOOLONG is typed. An ENOTDIR mkdir failure (a caller feature
+    path whose parent component is a REGULAR FILE — structural, not a
+    name-length problem) must stay a RAW OSError: EACCES/ENOSPC/EROFS/
+    ENOTDIR-class failures are ENVIRONMENT failures, NOT caller input —
+    masking them as WORKFLOW_VALIDATION_ERROR would hide system errors
+    behind caller mistakes (the FR-021 blanket branch is their correct
+    path). Runtime-independent (pathlib + kernel agree on both measured
+    versions: os.mkdir surfaces ENOTDIR, parents-recursion is NOT taken
+    because ENOTDIR is not FileNotFoundError).
+    """
+    service, root = wsf
+    root.mkdir(parents=True)                    # seed (fixture: uncreated)
+    (root / "blocker").write_text("not a directory")
+    with pytest.raises(OSError) as excinfo:
+        _rec(service, "blocker/sub", "r001", "run_dispatched", _dp())
+    assert excinfo.value.errno == errno.ENOTDIR
+    # (a ServiceError — typed — would NOT match pytest.raises(OSError);
+    #  the two error families are unrelated, so the pin above suffices)
+
+
+def test_t24_f7_addendum_containment_untouched(wsf):
+    """T24 F7 addendum (r090) — containment no-regression pin: the new
+    stat/mkdir wraps live INSIDE the boundary, AFTER containment —
+    ``WorkflowRootEscapeError`` must keep propagating untouched. A
+    traversal feature still refuses WORKFLOW_ROOT_ESCAPE (not
+    VALIDATION — the over-long CONTAINED feature of test 1 is refused
+    VALIDATION, proving the two classes stay disjoint), zero creation.
+    """
+    service, root = wsf
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, "../escape", "r001", "run_dispatched", _dp())
+    assert excinfo.value.code == CODE_ROOT_ESCAPE
+    assert not root.exists()                    # pre-lock refusal
