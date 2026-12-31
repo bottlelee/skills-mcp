@@ -457,6 +457,45 @@ def build_server(config: Config | None = None) -> FastMCP:
                    "路由端 MUST branch on valid 而非 ok——本工具只分類，policy/路由留在 orchestrator（FR-015）。",
                    {"report": (str, ...)})
 
+    # 004/T019 (plan D-01/D-02; FR-016–FR-021): the third of the three
+    # additive workflow tools — kind "read" per workflow-surface-contracts
+    # §1 (fold + aggregation; STRICTLY read-only, FR-018). Registered
+    # through the SAME _register_tool + param_spec machinery — the envelope
+    # (_ok/_fail/_wrap) is reused verbatim, so FR-021's blanket INTERNAL_ERROR
+    # containment applies unchanged. No new resources, no changed_uris, no
+    # notifications. Wire params per surface §1 L13: ``feature`` is
+    # sentinel-required (str, ...) — UNCONDITIONALLY required (there is no
+    # ledger to query without a feature identity; the record_event/parse_gate
+    # precedent — missing/null arrive at the FR-021 boundary and are refused
+    # with the named §2.1 VALIDATION_ERROR before any service logic).
+    # ``top_n`` is a TRUE optional with DECLARED default 3: (int | None, 3)
+    # rides the (bool | None, False) force-param precedent — a declared
+    # non-None default — so omission AND explicit null both resolve to 3
+    # (the boundary's existing null-fill), matching the contract's "int|null,
+    # default 3" wire semantics and advertising default 3 in the inputSchema.
+    # The r055 (str | None, None) run_id form does NOT apply: run_id had NO
+    # wire default (the ledger layer decides its omission semantics), while
+    # top_n's default 3 is contract-pinned and must be advertised as such.
+    # The 1..100 bound itself is fold's single validation source
+    # (WORKFLOW_VALIDATION_ERROR — surface §2.2 L84); out-of-bound values
+    # are NOT sentinel-enforced at the boundary (the bound is a service/fold
+    # concern, like record_event's run_id format check).
+    _register_tool(server, "workflow_query_metrics", workflow_service.query_metrics,
+                   "查詢 feature 事件帳本的折疊指標視圖（read-only、零寫入——FR-018：query 全程不建檔、不改檔、不刪檔）。"
+                   "per-run fold（status=最後 state_transition.to、session 來自 session_bound、"
+                   "ended_at/duration_s/tokens=最後 metrics_backfilled——last wins）"
+                   "+ per-stage 與 feature-wide aggregates（states 計數、failure_rate、"
+                   "tokens 四欄位總和 input/output/reasoning/cache_read——pass-through 不轉換、"
+                   "duration 總和、top_consumers 排名——token_sum_reported 明確標註）。"
+                   "feature 為 workflow root 下的 feature 目錄（相對路徑或 root 內絕對路徑；約束不得逃逸 root——WORKFLOW_ROOT_ESCAPE）。"
+                   "top_n 為 top-N 排名大小（預設 3、界限 1..100；省略或 null 取預設；超限回傳 WORKFLOW_VALIDATION_ERROR）。"
+                   "events.jsonl 不存在 ⇒ 空結果 {ok:true, ledger_present:false, runs:[], unresolved:[], aggregates 歸零}——"
+                   "非錯誤（P5：首次查詢可合法先於任何 dispatch；containment 仍驗）。"
+                   "任何損毀行 ⇒ WORKFLOW_LEDGER_CORRUPT fail-closed（FR-020）——message 指明行號/位元組偏移/摘錄，絕不靜默跳過。"
+                   "結果鍵：feature / ledger_present / runs / unresolved / aggregates（by_stage + by_feature）/ "
+                   "degraded_backfills / warnings（查詢成功恆為空——損毀行是工具錯誤而非 warning）。",
+                   {"feature": (str, ...), "top_n": (int | None, 3)})
+
     return server
 
 

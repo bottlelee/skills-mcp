@@ -3,9 +3,8 @@
 plan.md L89 (Project Structure): ``service.py  # WorkflowService: 3 tool
 methods, error mapping, envelope shaping``. T010 landed the first of the
 three tool methods (``record_event``); T015 added the second
-(``parse_gate``); ``workflow_query_metrics`` (T019) extends this module
-in a later run (tasks.md L171: this file is the sequential tail
-T010 → T015 → T019).
+(``parse_gate``); T019 lands the third (``query_metrics`` — the
+sequential tail T010 → T015 → T019, tasks.md L171, is complete).
 
 Responsibilities (tasks.md L87 / T010)
 --------------------------------------
@@ -87,6 +86,29 @@ Responsibilities (tasks.md L87 / T010)
    ``server._wrap``'s blanket branch verbatim (FR-021/FR-022 — the
    service adds NO second containment layer, the record_event
    precedent).
+6. ``query_metrics(feature, top_n)`` (T019) — the read-side fold query
+   (surface §2.1 steps 1–7): containment resolution (FR-009 —
+   ``WORKFLOW_ROOT_ESCAPE``, the SAME ``paths.resolve_feature_path``
+   mapping the registration boundary uses) → ledger-presence decision
+   (P5: absent ``events.jsonl`` ⇒ ``ledger_present: false`` + empty
+   runs/unresolved + ZEROED aggregates — an empty result, NOT an error;
+   containment still enforced) → whole-file read WITHOUT lock (FR-008:
+   rename atomicity guarantees a complete file) → pure
+   ``fold.fold_ledger`` replay. STRICTLY READ-ONLY (FR-018): no query
+   path creates, modifies, or deletes any file — the opposite of
+   ``record_event``'s append boundary (no mkdir, no touch, no append).
+   ANY corrupt line ⇒ ``WORKFLOW_LEDGER_CORRUPT`` fail-closed
+   (FR-020 — fold's scan raises; the typed refusal passes through
+   UNCHANGED, never a silently-skipped result); ``top_n`` out of
+   1..100 ⇒ ``WORKFLOW_VALIDATION_ERROR`` — fold's ``_refuse_top_n`` is
+   the SINGLE bound-check source (zero duplication; the check runs on
+   BOTH paths, the P5 empty path included, because the zeroed shape
+   itself rides ``fold_ledger([], top_n)``). Envelope shaping adds ONLY
+   ``ok``/``feature``/``ledger_present``/``warnings`` to fold's four
+   core keys (fold.py's docstring assigns those envelope keys to the
+   service); ``warnings`` is ALWAYS ``[]`` on a successful query — a
+   corrupt line is a typed refusal (FR-020), never a proceed-with-
+   warning (the A12 warning path is registration-only).
 
 Executable spec (written to, never edited): tests/integration/
 test_workflow_ledger_lifecycle.py (T007 — the US1-AS1–AS10 matrix) +
@@ -96,9 +118,16 @@ both without touching them.
 """
 from __future__ import annotations
 
+from mcp_skills.service import ServiceError
+
+from .fold import fold_ledger
 from .gate import parse_gate
-from .ledger import LedgerIO
-from .paths import canonicalize_root
+from .ledger import CODE_ROOT_ESCAPE, LEDGER_NAME, LedgerIO
+from .paths import (
+    WorkflowRootEscapeError,
+    canonicalize_root,
+    resolve_feature_path,
+)
 
 __all__ = ["WorkflowService"]
 
@@ -202,3 +231,129 @@ class WorkflowService:
         ``server._wrap``'s blanket branch, reused verbatim at T015).
         """
         return parse_gate(report)
+
+    def query_metrics(self, feature, top_n=3) -> dict:
+        """Folded metrics view of a feature's ledger — the
+        ``workflow_query_metrics`` tool's service method (T019 wires it;
+        wire params per workflow-surface-contracts.md §1 L13:
+        ``feature`` (str, required) + ``top_n`` (int|null, default 3,
+        bound 1..100)).
+
+        Pipeline (surface §2.1 steps 1–7):
+
+        1. CONTAINMENT (FR-009 — §2.1 step 1): ``feature`` resolves via
+           the SAME ``paths.resolve_feature_path`` mapping the
+           registration boundary uses (ledger.py step 0-i — reuse, not
+           reimplementation); escape ⇒ ``ServiceError(WORKFLOW_ROOT_ESCAPE)``.
+           PURE — a non-existent path under the root is a legal candidate
+           (existence is not a containment object), so the P5 empty-result
+           path works for features that have never been dispatched.
+        2. LEDGER PRESENCE (P5 — §2.1 step 2): absent ``events.jsonl`` ⇒
+           ``ledger_present: false`` + empty runs/unresolved + ZEROED
+           aggregates — an empty result, NOT an error (a feature's first
+           query legitimately precedes any dispatch). The zeroed shape
+           rides ``fold_ledger([], top_n)`` — fold's pinned empty-ledger
+           output (T017 ``test_empty_ledger_zeroed_aggregates``) is the
+           SINGLE source of the zeroed form, and fold's own ``top_n``
+           bound check runs FIRST inside that call, so the bound is
+           enforced on this path too (no duplicated check anywhere).
+        3. WHOLE-FILE READ (FR-008 — §2.1 step 3): NO lock — rename
+           atomicity guarantees a complete file. utf-8 decode with
+           REPLACEMENT: invalid bytes become U+FFFD ⇒ the line fails JSON
+           parse ⇒ fold's corrupt class 1 — the SAME classification the
+           registration boundary's bytes-scan gives invalid utf-8
+           (ledger.py ``_classify_line``); strict decoding would instead
+           surface an unexpected ``UnicodeDecodeError`` → INTERNAL_ERROR,
+           inconsistent with the corrupt-line contract. ``splitlines()``
+           semantics — no trailing-newline artifacts (fold.py's
+           documented read contract for T019).
+        4. FOLD + CORRUPT FAIL-CLOSED (FR-016/FR-017/FR-019/FR-020 —
+           §2.1 steps 4–6): ``fold_ledger(lines, top_n)`` owns the
+           corrupt scan — ANY corrupt line ⇒ ``WORKFLOW_LEDGER_CORRUPT``
+           naming the line (number + byte offset + excerpt), fail-closed,
+           never a silently-skipped result; the typed refusal passes
+           through UNCHANGED. ``top_n`` out of 1..100 ⇒
+           ``WORKFLOW_VALIDATION_ERROR`` (fold's ``_refuse_top_n`` — the
+           single bound-check source).
+
+        Wire semantics "int|null default 3": the server boundary
+        (param_spec ``(int | None, 3)`` + ``_register_tool``'s existing
+        null-fill) resolves omission AND explicit null to 3 before this
+        method runs; the ``None`` guard below additionally covers direct
+        (non-wire) calls. The bound itself is NEVER re-checked here —
+        fold owns it (zero invention; the record_event delegation
+        precedent: the service validates nothing the boundary already
+        owns).
+
+        STRICTLY READ-ONLY (FR-018 — §2.1 step 7): resolve/exists/read
+        only — no query path creates, modifies, or deletes ANY file (no
+        mkdir, no touch, no append — the opposite of ``record_event``'s
+        boundary); byte-identity after queries is asserted by tests
+        (US3-AS5).
+
+        Envelope shaping (surface §2.2): fold's four core keys ride
+        VERBATIM + the service's four envelope keys (``ok``/``feature``/
+        ``ledger_present``/``warnings`` — fold.py's docstring assigns
+        them to the service). ``warnings`` is ALWAYS ``[]`` on success:
+        a corrupt line is a typed refusal (FR-020), never a
+        proceed-with-warning — the A12 warning path is registration-
+        only. ``feature`` echoes the caller-supplied value verbatim
+        (record_event's ``ledger`` discipline). Key order per §2.2's
+        example.
+
+        Error mapping: every refusal arrives as a ``ServiceError``
+        carrying a §3 catalog code — ROOT_ESCAPE mapped here;
+        VALIDATION_ERROR/LEDGER_CORRUPT raised by fold — passed through
+        UNCHANGED to ``server._fail``; unexpected internal failures ride
+        ``server._wrap``'s blanket branch verbatim (FR-021/FR-022 — the
+        record_event/parse_gate precedent; NO second containment layer).
+        """
+        # §2.1 step 1 — containment (FR-009): the SAME mapping the
+        # registration boundary uses; PURE resolution, a refusal creates
+        # nothing (data-model §8 L159).
+        try:
+            feature_dir = resolve_feature_path(self.root, feature)
+        except WorkflowRootEscapeError as exc:
+            raise ServiceError(CODE_ROOT_ESCAPE, str(exc)) from exc
+
+        # Wire semantics "int|null default 3": omission/null are already
+        # resolved to 3 by the boundary; the None guard covers direct
+        # calls. The 1..100 bound is fold's single source — never
+        # re-checked here.
+        if top_n is None:
+            top_n = 3
+
+        ledger_path = feature_dir / LEDGER_NAME
+        if not ledger_path.exists():
+            # P5 (§2.1 step 2): absent ledger ⇒ empty result, NOT an
+            # error. fold_ledger([], top_n) IS the zeroed shape (pinned
+            # by T017) and validates top_n first — one validation
+            # source, both paths. Containment was already enforced
+            # above: an escaping feature refuses here regardless of
+            # ledger presence.
+            folded = fold_ledger([], top_n)
+            ledger_present = False
+        else:
+            # §2.1 step 3 — whole-file read WITHOUT lock (FR-008:
+            # rename atomicity guarantees a complete file). Read-only
+            # (FR-018): bytes read + in-memory decode/split only.
+            raw = ledger_path.read_bytes()
+            lines = raw.decode("utf-8", errors="replace").splitlines()
+            ledger_present = True
+            # §2.1 steps 4–6 — fold owns the corrupt scan (ANY corrupt
+            # line ⇒ WORKFLOW_LEDGER_CORRUPT fail-closed, FR-020) +
+            # fold + aggregation; typed refusals pass through unchanged.
+            folded = fold_ledger(lines, top_n)
+
+        # §2.2 envelope: fold's four core keys verbatim + the service's
+        # four envelope keys; key order per the contract example.
+        return {
+            "ok": True,
+            "feature": feature,
+            "ledger_present": ledger_present,
+            "runs": folded["runs"],
+            "unresolved": folded["unresolved"],
+            "aggregates": folded["aggregates"],
+            "degraded_backfills": folded["degraded_backfills"],
+            "warnings": [],
+        }
