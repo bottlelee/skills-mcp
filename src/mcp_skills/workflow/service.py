@@ -1,10 +1,11 @@
 """WorkflowService — the tool-facing workflow surface (004/T010).
 
 plan.md L89 (Project Structure): ``service.py  # WorkflowService: 3 tool
-methods, error mapping, envelope shaping``. T010 lands the first of the
-three tool methods (``record_event``); ``workflow_parse_gate`` (T015) and
-``workflow_query_metrics`` (T019) extend this module in later runs
-(tasks.md L171: this file is the sequential tail T010 → T015 → T019).
+methods, error mapping, envelope shaping``. T010 landed the first of the
+three tool methods (``record_event``); T015 added the second
+(``parse_gate``); ``workflow_query_metrics`` (T019) extends this module
+in a later run (tasks.md L171: this file is the sequential tail
+T010 → T015 → T019).
 
 Responsibilities (tasks.md L87 / T010)
 --------------------------------------
@@ -69,6 +70,23 @@ Responsibilities (tasks.md L87 / T010)
    ``store/`` — workflow data lives exclusively in feature-directory
    files, so ``local``/``sqlite`` parity holds by construction (every
    test here rides both backends via the T002 ``workflow`` fixture).
+5. ``parse_gate(report)`` (T015) — PURE delegation to the canonical
+   parser ``gate.parse_gate`` (T014) + result passthrough. Zero
+   routing/advancement/halting/recording (FR-015 — the tool only
+   CLASSIFIES; the policy stays with the orchestrator); no ledger
+   access, no fs effects, no state mutation, no skills-store touch.
+   The gate-verdict-contract §3 result dict rides VERBATIM as the
+   success envelope — it is self-enveloping (``ok: true`` ALWAYS for
+   in-bound input; a malformed verdict is a RESULT, not a tool error;
+   clients branch on ``valid``, never ``ok``), so NO ``data`` nesting
+   and NO service-added keys (contrast item 3's ``ok``/``ledger``).
+   The oversized-input refusal arrives as the parser's typed
+   ``ServiceError(WORKFLOW_VALIDATION_ERROR)`` BEFORE parsing (contract
+   §1 L11) and passes through unchanged to ``server._fail`` (surface-
+   contracts §3 catalog); unexpected internal failures ride
+   ``server._wrap``'s blanket branch verbatim (FR-021/FR-022 — the
+   service adds NO second containment layer, the record_event
+   precedent).
 
 Executable spec (written to, never edited): tests/integration/
 test_workflow_ledger_lifecycle.py (T007 — the US1-AS1–AS10 matrix) +
@@ -78,6 +96,7 @@ both without touching them.
 """
 from __future__ import annotations
 
+from .gate import parse_gate
 from .ledger import LedgerIO
 from .paths import canonicalize_root
 
@@ -147,3 +166,39 @@ class WorkflowService:
             "duplicate": facts["duplicate"],
             "warnings": facts["warnings"],
         }
+
+    def parse_gate(self, report) -> dict:
+        """Canonical gate-verdict parse — the ``workflow_parse_gate``
+        tool's service method (T015 wires it; the single wire param
+        ``report`` per gate-verdict-contract.md §1 L9, sentinel-required
+        at the server boundary).
+
+        PURE delegation to ``gate.parse_gate`` (T014's canonical parser):
+        zero routing/advancement/halting/recording anywhere (FR-015 —
+        the tool only CLASSIFIES; the policy stays with the
+        orchestrator). No ledger access, no fs effects, no state
+        mutation, no skills-store touch — the parser consumes only the
+        input string (contract §6 independence guarantees), so
+        local/sqlite parity is structural (FR-024). Omission/type
+        enforcement of ``report`` lives at the server boundary (param_spec
+        + the FR-021 sentinel) — the service does not re-validate
+        (zero-invention; the record_event precedent).
+
+        Envelope shaping: the contract §3 result dict rides VERBATIM —
+        it is self-enveloping per workflow-surface-contracts §1's
+        ``{ "ok": true, … }`` shape (``ok`` is ALWAYS true for in-bound
+        input; a malformed verdict is a successful parse carrying a
+        FAIL-equivalent RESULT, contract §3 L70 — clients branch on
+        ``valid``, never ``ok``). No ``data`` nesting, no service-added
+        keys (contrast record_event's ``ok``/``ledger`` additions — the
+        gate result already carries its own envelope).
+
+        Error mapping (surface-contracts §3 catalog): oversized input
+        (``GATE_REPORT_MAX_BYTES``) is refused by the parser BEFORE
+        parsing as ``ServiceError(WORKFLOW_VALIDATION_ERROR)`` — a typed
+        tool error, NOT a verdict (contract §1 L11) — passed through
+        UNCHANGED to ``server._fail``; unexpected internal failures are
+        contained exactly as the existing surface does (FR-021/FR-022 —
+        ``server._wrap``'s blanket branch, reused verbatim at T015).
+        """
+        return parse_gate(report)

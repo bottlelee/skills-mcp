@@ -434,6 +434,29 @@ def build_server(config: Config | None = None) -> FastMCP:
                     "stage": (str, ...), "type": (str, ...),
                     "payload": (dict, ...)})
 
+    # 004/T015 (plan D-01/D-02; FR-013/FR-015/FR-021/FR-022): the second of
+    # the three additive workflow tools — kind "read (pure)" per the README
+    # tool table (zero writes; the parser is a pure function). Registered
+    # through the SAME _register_tool + param_spec machinery — the envelope
+    # (_ok/_fail/_wrap) is reused verbatim, so FR-021's blanket INTERNAL_ERROR
+    # containment applies unchanged. No new resources, no changed_uris, no
+    # notifications (_register_write_tool's path NOT used — a pure read
+    # touches no MCP resource, and workflow tools touch none either).
+    # ``report`` is sentinel-required (str, ...): UNCONDITIONALLY required per
+    # gate-verdict-contract.md §1 L9 — no legitimate-omission path (contrast
+    # record_event's run_id, whose nullable omission is ledger-contract §4),
+    # so a missing/null argument arrives at the FR-021 boundary and is refused
+    # with the named §2.1 VALIDATION_ERROR before any service logic. Zero
+    # routing logic anywhere (FR-015): the tool only CLASSIFIES the verdict;
+    # the policy/advancement/halting stays with the orchestrator.
+    _register_tool(server, "workflow_parse_gate", workflow_service.parse_gate,
+                   "解析 validator report 中唯一的 ```gate-json 裁決塊（純函數、零寫入、零路由）。"
+                   "report 為完整 report 文本（上限 256 KB；超限回傳 WORKFLOW_VALIDATION_ERROR 工具錯誤——非裁決）。"
+                   "結果鍵：valid / gate / blocking / findings / reason / reason_code / raw_fragment / warnings。"
+                   "界限內輸入 ok 恆為 true：畸形裁決是成功解析後的 FAIL-equivalent 結果而非工具錯誤，"
+                   "路由端 MUST branch on valid 而非 ok——本工具只分類，policy/路由留在 orchestrator（FR-015）。",
+                   {"report": (str, ...)})
+
     return server
 
 
