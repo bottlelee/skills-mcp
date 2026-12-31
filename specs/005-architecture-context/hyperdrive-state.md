@@ -2,13 +2,13 @@
 
 ## 當前階段與 gate 狀態
 
-- **當前階段**：plan ✅ 用戶已批准 → **commit checkpoint（r013）🏃** → tasks 階段
-- **最近 gate**：boxer-check-plan r2（r011）gate=PASS，blocking=0；用戶批准＋N1–N3 處置裁決（記錄＋implement 順修）
+- **當前階段**：tasks ⚠️ rework 完成（r017）→ **boxer round 2 復驗中（r018）**
+- **最近 gate**：boxer-check-tasks r1 FAIL → triage 6/6 必修 → r017 修補（F5 裁決摘 🔴 改 conformance probe；F6 T004 補 [P]、T005 顯式序列化）
 - **用戶裁決（gate 批准）**：批准 spec 入 plan；F1 取路徑 (a)（anchor 記地圖哈希，零 server 改動）
 
 ## HYPERDRIVE 模式
 
-OFF（默認）——每階段 gate 停下等用戶批准
+**ON**（用戶 2026-01-01 魔法詞點亮，自 tasks gate 起生效）——open questions 一律採納建議項、gate 不停下等確認；**高風險項仍須止步請示**（規則 3 決策風險分級 high 級：git push／遠程寫、刪除歷史台賬與 feature 目錄、覆蓋性改名、三振出局、終驗失敗回退、範圍變更（增刪 FR/SC）、workdir 外操作）；驗收條件調整屬規則 10 委派項（boxer 對照參照物審核，gate=PASS 放行）。
 
 ## 各階段輪次／attempt
 
@@ -25,14 +25,24 @@ OFF（默認）——每階段 gate 停下等用戶批准
 | plan rework | r010 | verified（round 2，gate=PASS） |
 | boxer-check-plan | r011 | verified（round 2，gate=PASS blocking=0） |
 | metrics | r012 | verified（6/6 回填） |
-| commit（plan checkpoint） | r013 | dispatched |
-| tasks | — | 未開始 |
+| commit（plan checkpoint） | r013 | verified（d16c5e1，11 files/1251+） |
+| tasks | r014 | **failed**（gate FAIL round 1） |
+| boxer-check-tasks | r015 | verified（verdict-validated，FAIL 裁決有效） |
+| triage | r016 | verified（rework:tasks，6/6 必修，無三振） |
+| tasks rework | r017 | running（round 2 產物已機械核驗；待 gate PASS 轉 verified） |
+| boxer-check-tasks | r018 | running（round 2） |
 
 ## 累計 token（已回填 runs，不含 r005/r006 自身）
 
 1,085,403（r001: 41,498 ／ r002: 677,175 ／ r003: 42,364 ／ r004: 324,366）
 
-## 未決事項摘要
+## 未決事項摘要（HYPERDRIVE ON——自動採納記錄）
+
+- **tasks 階段 4 條 OQ（r014 報告，自動採納建議項）**：
+  - T001 基線 make test：保留——FR-007/SC-003 ship-green 誠實性前提（若紅孩兒判憑空新增，由 triage 路由）。
+  - T009 human-gated：apply 步仍需用戶同意——**constitution Principle II 不可豁免**，HYPERDRIVE ON 不豁免憲程；implement 至 T009 時停下呈 diff。
+  - ~~Q7 觀察性驗證退路：可接受~~ → **撤銷（OQ-002）**：紅孩兒 r015 F1（HIGH）否決——以計劃替代實測屬 acceptance relaxation；三 abort observation 為 T012 硬完成條件。
+  - Phase 2 為空：設計性（共用產物置於 US1），模板允許，理由在檔。
 
 - **plan gate non-blocking findings（r011，記入 r010 anchor）**：
   - N1（LOW）：merge-commit 衝突解決型刪除對預設 git log 查詢不可見——Check B 雙防線兜底（下次容器 gate 紅）；可選 §2.1 加註記。
@@ -44,9 +54,9 @@ OFF（默認）——每階段 gate 停下等用戶批准
 
 ## 下一步動作
 
-1. r013 commit 落地核驗 → commit_landed → dispatch tasks 階段（r014，/speckit.tasks，參照物＝plan.md）
-2. tasks gate PASS → 呈用戶批准 → commit → implement（N1/N2 契約註記＋N3 澄清順修入任務）
-3. r013 自身 token 賬留下一個邊界
+1. r014 tasks 回報 → 機械核驗 → boxer-check-tasks（r015：任務可溯源＋FR/SC 全覆蓋＋無憑空新增）
+2. tasks gate PASS → 呈用戶批准 → commit → implement（兩段 dispatch：段 A 測試作者／段 B 實作者；N1/N2 契約註記＋N3 澄清入任務）
+3. r013/r014 自身 token 賬留下一個邊界
 
 ## 環境注記
 
