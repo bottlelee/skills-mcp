@@ -66,3 +66,30 @@ def service(backend):
     """Convenience: just the ``SkillsService`` from the dual-backend ``backend``
     fixture (many tests only need the service, not config or kind)."""
     return backend[1]
+
+
+@pytest.fixture
+def workflow(backend, tmp_path, monkeypatch):
+    """Dual-backend workflow fixture (T002 — FR-024 parity BY CONSTRUCTION).
+
+    Depends on the ``backend`` fixture, so the skills-store env
+    (``MCP_SKILLS_STORE`` / ``MCP_SKILLS_HOME`` / ``MCP_SKILLS_DATA`` / project
+    scope) is *the same* env every backend-parametrized test sees — workflow
+    behavior under both ``local`` and ``sqlite`` configs is proven identical by
+    construction, never re-invented.
+
+    Additively points ``MCP_SKILLS_WORKFLOW_ROOT``
+    (contracts/workflow-surface-contracts.md §4, FR-025) at a fresh ``tmp_path``
+    subdirectory, so workflow data lives exclusively under an isolated root
+    (FR-024: workflow operations never read or write the skills store). The
+    directory itself is NOT created — construction stays side-effect-free
+    (D-16/T010 hermeticity pin; the ledger root/feature dir is created by the
+    ledger layer only at ``run_dispatched`` time).
+
+    Yields ``(workflow_root, kind)``; a test that also needs the skills config
+    /service can request ``backend`` alongside (pytest caches — same instance).
+    """
+    kind = backend[2]
+    workflow_root = tmp_path / f"workflow-root-{kind}"
+    monkeypatch.setenv("MCP_SKILLS_WORKFLOW_ROOT", str(workflow_root))
+    return workflow_root, kind
