@@ -55,6 +55,8 @@ Envelope fields (`event_id`, `at`) are excluded from divergence comparison (serv
 
 ## 6. Enforcement rules (all refusal paths: zero writes, typed code)
 
+Clarification (R2-F1 — dispatch-side residue): on the `run_dispatched` path the feature directory + `.workflow-events.lock` may be created (pre-lock/lock acquisition, §7) BEFORE an in-boundary fold-dependent check (dep gate / round discipline / id exhaustion / state conflict) refuses. That residue (directory + lock file, NO `events.jsonl` line) is **expected operational state — the directory is idempotently reused by any later registration**. The "zero writes" header and FR-011's creation discipline apply to NON-dispatch types via the pre-lock stat (§7 step 0, T17); they do NOT extend to a rollback requirement on the dispatch path — any rollback/cleanup (unlink of the lock file, rmdir of the feature directory, or any compensation on refusal paths) is FORBIDDEN (the unlink race is more dangerous than the harmless residue).
+
 | Rule | Code | Condition |
 |---|---|---|
 | State machine (FR-005) | `WORKFLOW_STATE_CONFLICT` | transition not among the six legal; from a terminal state; unknown run_id; caller `from` ≠ derived state (fold authoritative — fail-closed stale-caller signal) |
