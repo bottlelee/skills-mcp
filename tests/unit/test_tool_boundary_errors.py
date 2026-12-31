@@ -141,6 +141,19 @@ REQUIRED_PARAMS: dict[str, tuple[str, ...]] = {
     # nullable omission is ledger-contract §4), hence the boundary-required
     # set is exactly ("report",).
     "workflow_parse_gate": ("report",),
+    # 004/T020 (D-16(a) additive entry): re-derived from the actual
+    # build_server() registration (server.py L483–497) per this module's own
+    # surface-freeze failure-message protocol — param_spec
+    # {"feature": (str, ...), "top_n": (int | None, 3)}: the SINGLE
+    # `...`-sentinel-declared param, UNCONDITIONALLY required per
+    # workflow-surface-contracts.md §1 (no ledger to query without a feature
+    # identity), hence the boundary-required set is exactly ("feature",);
+    # top_n is deliberately NON-sentinel — a TRUE optional with DECLARED
+    # default 3 (r065/T019 registration: omission AND explicit-null both
+    # resolve to 3 via the boundary's null-fill), and the 1..100 bound is
+    # fold's single validation source (surface §2.2), hence NOT
+    # boundary-required.
+    "workflow_query_metrics": ("feature",),
 }
 # tool -> SkillsService method that the registration binds (hermetic stubbing)
 TOOL_METHOD = {
@@ -158,6 +171,10 @@ TOOL_METHOD = {
     # WorkflowService.parse_gate (server.py L452) — note the stub target
     # class differs from the legacy six (dispatch via TOOL_TARGET below).
     "workflow_parse_gate": "parse_gate",
+    # 004/T020 (D-16(a) additive entry): the registration binds
+    # WorkflowService.query_metrics (server.py L483) — note the stub target
+    # class differs from the legacy six (dispatch via TOOL_TARGET below).
+    "workflow_query_metrics": "query_metrics",
 }
 
 # 004/T012 — tool -> service class the registration binds (hermetic stub
@@ -183,6 +200,10 @@ TOOL_TARGET: dict[str, type] = {
     # dispatch — WorkflowService is already an established stub target, so
     # NO mechanical stub-loop extension is needed (tripwire ii not fired).
     "workflow_parse_gate": WorkflowService,
+    # 004/T020 (D-16(a) additive entry): rides T012's pre-adjudicated
+    # dispatch — WorkflowService is already an established stub target, so
+    # NO mechanical stub-loop extension is needed (tripwire ii not fired).
+    "workflow_query_metrics": WorkflowService,
 }
 REGISTERED_TOOL_NAMES = frozenset(REQUIRED_PARAMS)
 
