@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 5
+version: 6
 created: '2026-12-30T16:46:28.148749+00:00'
-updated: '2026-12-31T14:40:28.650721+00:00'
+updated: '2026-12-31T17:12:15.130657+00:00'
 name: speckit-hyperdrive-ledger
 description: speckit-hyperdrive 的台賬格式契約與指標記錄機制——需要 append 或重放 events.jsonl／open-questions.jsonl、rename subagent 會話（會話命名）、批量 metrics 回填、重建 run 最終態（fold 重放）、或遇到舊 runs.jsonl 時載入。事件 payload schema、枚舉與協議在此；編排政策（何時記、如何路由、如何裁決）一律以 speckit-hyperdrive 為準。
 tags:
@@ -12,6 +12,7 @@ tags:
 depends_on:
 - opencode-session-metrics
 ---
+
 
 
 
@@ -58,7 +59,7 @@ speckit-hyperdrive 的台賬格式契約與指標記錄機制。本 skill 只回
 
 **fold 定義**：status 取最後一條 `state_transition.to`；ended_at/duration_s/tokens 取最後一條 `metrics_backfilled`；session_id 取 `session_bound`。狀態機枚舉 pending | running | verified | failed | cancelled——合法轉換與終態不可變由 speckit-hyperdrive 規則 4 定義；`stage` 枚舉見下節 open-questions（同一套）。token 字段語義對齊 OTel GenAI semconv（gen_ai.usage.*）。
 
-**append 後驗證**：每次 append 後立即驗證目標 jsonl 逐行可解析為 JSON、event_id 全域唯一、且 envelope 欄位（stage／type）在本 skill 枚舉集內——events.jsonl 與 open-questions.jsonl 兩檔同查（004 教訓：event 行曾被誤寫入 open-questions.jsonl；r087 記賬 stage=retrospective 漂移曾依 T25 修復——append-only 歷史行不改寫，誤寫靠寫點驗證防範與捕捉）。
+**append 後驗證**：每次 append 後立即驗證目標 jsonl 逐行可解析為 JSON、event_id 全域唯一且符合 `^e\d{4}$`（run_id 如有則 `^r\d{3}$`）、且 envelope 欄位（stage／type）在本 skill 枚舉集內——events.jsonl 與 open-questions.jsonl 兩檔同查。manual append 路徑繞過 server 全部驗證——驗證必須覆蓋 envelope 全維度（可解析／唯一／格式／枚舉集），不是子集。（004 教訓：event 行曾被誤寫入 open-questions.jsonl；r087 記賬 stage=retrospective 漂移曾依 T25 修復；T28：manual 腳本計數器格式寫入 74 條五位 event_id（e00153–e00390）違 `^e\d{4}$`、致 fold fail-closed（data-model §6 class-3 corrupt）——feature 自身台賬不可讀、commit 後才發覺、依 A12/N2 正規化修復。append-only 歷史行不改寫，誤寫靠寫點驗證防範與捕捉）
 
 ## open-questions.jsonl
 
@@ -98,7 +99,7 @@ dispatch 返回 sessionID 的同一時刻（與 append session_bound 並行）re
 - `workflow_parse_gate`——解析 gate-json、fail-closed（severity enforcement 枚舉 {CRITICAL,HIGH,MEDIUM,LOW}）
 - `workflow_query_metrics`——fold 重放＋metrics 查詢（唯讀；missing ledger 回 `ledger_present:false` 空結果而非錯誤）
 
-工具不可用或被拒時回退手動 shell append——append 後驗證紀律仍適用。
+工具不可用或被拒時回退手動 shell append——append 後驗證紀律仍適用、且須覆蓋全維度（可解析／唯一／event_id 格式／stage·type 枚舉集——T28 教訓：manual 路徑無 server 驗證兜底）。
 
 ## 恢復與 lazy 遷移
 
