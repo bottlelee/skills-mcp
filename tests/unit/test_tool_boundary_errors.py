@@ -64,6 +64,31 @@ forwards the ``...`` sentinel into service logic instead of refusing). The five
 green-first legs (tool-surface freeze, valid passthrough, ServiceError envelope
 freeze, and the two no-required-param enumerations) pin behavior that is true
 today and must stay true after T055/T056.
+
+004/T012 — surface-freeze EQUALITY UPDATE rationale (the reversal-rationale
+deliverable, T14 ruling / plan D-16(e)): this module is the ONE pre-feature
+test file 004-mcp-workflow-tools modifies, and only ADDITIVELY. Why the
+legacy set-equality guard is legitimately UPDATED rather than weakened or
+bypassed:
+
+* the test's OWN failure-message protocol demands it — the surface-freeze
+  assertion's failure text says verbatim: "update REQUIRED_PARAMS/TOOL_METHOD
+  in this module and re-derive from server.py registrations". A faithful
+  FR-022/A14 registration of ``workflow_record_event`` (r055/T011) turns the
+  six-tool equality red BY CONSTRUCTION; updating the pinned matrix is the
+  protocol's sanctioned response, not gate-cheating;
+* additive-only discipline: the six legacy REQUIRED_PARAMS/TOOL_METHOD
+  entries and ALL existing assertions above stay BYTE-VERBATIM; the
+  set-equality assertion is NOT weakened — it now pins SEVEN tools, a
+  STRONGER guard; the new tool is NOT excluded from any enumeration;
+* the stub loop's service dispatch (TOOL_TARGET below) is the D-16(a)
+  sanctioned mechanical extension itself (boxer-check-tasks F2
+  pre-adjudication) — NOT an assertion rewrite, so tripwire ii does not
+  fire; tripwire ii fires only on rewriting assertion legs, the six legacy
+  entries, or weakening the set-equality assertion;
+* comparability for T028: the cumulative feature-end diff audit
+  byte-compares this file against the feature base; keeping the legacy
+  surface byte-verbatim keeps that audit a pure additions-only check.
 """
 from __future__ import annotations
 
@@ -78,6 +103,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 
 from mcp_skills.service import ServiceError, SkillsService
+from mcp_skills.workflow import WorkflowService
 import mcp_skills.server as server_mod
 
 # --- pinned contract constants (verbatim; duplicated from the e2e module by
@@ -96,6 +122,16 @@ REQUIRED_PARAMS: dict[str, tuple[str, ...]] = {
     "record_skill_run": ("scope", "skill_id", "outcome"),
     "search_skills": (),
     "list_proposals": (),
+    # 004/T012 (D-16(a) additive entry): re-derived from the actual
+    # build_server() registration (server.py L425–435) per this module's own
+    # surface-freeze failure-message protocol — param_spec
+    # {"feature": (str, ...), "run_id": (str | None, None),
+    # "stage": (str, ...), "type": (str, ...), "payload": (dict, ...)}: the
+    # `...`-sentinel-declared set is feature/stage/type/payload (declaration
+    # order); run_id is deliberately NON-sentinel (nullable optional —
+    # run_dispatched auto-allocation, ledger-contract §4), hence NOT
+    # boundary-required.
+    "workflow_record_event": ("feature", "stage", "type", "payload"),
 }
 # tool -> SkillsService method that the registration binds (hermetic stubbing)
 TOOL_METHOD = {
@@ -105,6 +141,31 @@ TOOL_METHOD = {
     "record_skill_run": "record_skill_run",
     "search_skills": "search_skills",
     "list_proposals": "list_proposals",
+    # 004/T012 (D-16(a) additive entry): the registration binds
+    # WorkflowService.record_event (server.py L425) — note the stub target
+    # class differs from the legacy six (dispatch via TOOL_TARGET below).
+    "workflow_record_event": "record_event",
+}
+
+# 004/T012 — tool -> service class the registration binds (hermetic stub
+# dispatch). boxer-check-tasks F2 pre-adjudication (binding for T016/T020):
+# _build_captured's stub loop used to hardcode SkillsService per TOOL_METHOD
+# entry, and SkillsService has NO record_event attribute (verified at base) —
+# a bare workflow entry would raise AttributeError; the naive form is
+# impossible. The parallel TOOL_TARGET dict is the PREFERRED dispatch form
+# precisely because the six legacy REQUIRED_PARAMS/TOOL_METHOD entries then
+# stay BYTE-VERBATIM (global rule 2). This mechanical dispatch extension IS
+# the D-16(a) sanctioned additive mechanism itself and does NOT trigger
+# tripwire ii (which fires only on assertion-leg rewrites, the six legacy
+# entries, or a weakened set-equality assertion).
+TOOL_TARGET: dict[str, type] = {
+    "propose_skill_change": SkillsService,
+    "apply_skill_change": SkillsService,
+    "discard_proposal": SkillsService,
+    "record_skill_run": SkillsService,
+    "search_skills": SkillsService,
+    "list_proposals": SkillsService,
+    "workflow_record_event": WorkflowService,
 }
 REGISTERED_TOOL_NAMES = frozenset(REQUIRED_PARAMS)
 
@@ -147,11 +208,20 @@ def _build_captured(monkeypatch, tmp_path, *, overrides=None):
     ``tools[name] -> dynamic wrapper callable``, ``calls = [(method, kwargs)]``.
     Zero storage interaction, zero src modification (test-process monkeypatching
     only, restored by pytest).
+
+    T012 (D-16/T14 additive): the stub loop dispatches each entry's target
+    class through TOOL_TARGET (SkillsService for the legacy six,
+    WorkflowService for the workflow tools — same monkeypatch-stub form), and
+    config pins MCP_SKILLS_WORKFLOW_ROOT at a tmp_path subdirectory;
+    WorkflowService's constructor is side-effect-free (D-16 hermeticity pin,
+    T010), so no further hermeticity measure is needed.
     """
     monkeypatch.setenv("MCP_SKILLS_STORE", "local")
     monkeypatch.setenv("MCP_SKILLS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("MCP_SKILLS_PROJECT", str(tmp_path / "project"))
     monkeypatch.setenv("MCP_SKILLS_DATA", str(tmp_path / "skills.db"))
+    # 004/T012: hermetic workflow root for WorkflowService(config.workflow_root)
+    monkeypatch.setenv("MCP_SKILLS_WORKFLOW_ROOT", str(tmp_path / "workflow"))
     monkeypatch.delenv("MCP_SKILLS_PROJECT_SLUG", raising=False)
     (tmp_path / "home").mkdir(parents=True, exist_ok=True)
     (tmp_path / "project").mkdir(parents=True, exist_ok=True)
@@ -168,7 +238,11 @@ def _build_captured(monkeypatch, tmp_path, *, overrides=None):
 
     for tool, method in TOOL_METHOD.items():
         replacement = overrides.get(method)
-        monkeypatch.setattr(SkillsService, method, replacement or _make_stub(method))
+        # T012 service dispatch (F2 pre-adjudication — the D-16(a) sanctioned
+        # mechanical extension): pick each entry's target class explicitly;
+        # the legacy six resolve to SkillsService (behavior identical).
+        target = TOOL_TARGET[tool]
+        monkeypatch.setattr(target, method, replacement or _make_stub(method))
 
     monkeypatch.setattr(server_mod, "FastMCP", _CapturingFastMCP)
     srv = server_mod.build_server()
