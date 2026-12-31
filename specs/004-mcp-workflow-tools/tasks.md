@@ -50,8 +50,8 @@
 
 **Purpose**: config knob + test fixture both stories and the foundational core depend on.
 
-- [ ] T001 Add `workflow_root` field to `src/mcp_skills/config.py`: read `MCP_SKILLS_WORKFLOW_ROOT`, canonicalize (resolve symlinks) ONCE at `load_config()` time, freeze in `Config` (a mid-life cwd change can never move the containment boundary); default = server-process cwd at load. Refs: data-model.md §8 (Workflow root), contracts/workflow-surface-contracts.md §4. **FR-009, FR-025** (env semantics documented later in T026/T027)
-- [ ] T002 Add ADDITIVE `workflow` fixture to `tests/conftest.py`: dual-backend parametrization reusing the existing `backend` fixture's env (FR-024 parity by construction), pointing `MCP_SKILLS_WORKFLOW_ROOT` at a `tmp_path` subdirectory; no existing fixture/assertion modified. **FR-024**
+- [x] T001 Add `workflow_root` field to `src/mcp_skills/config.py`: read `MCP_SKILLS_WORKFLOW_ROOT`, canonicalize (resolve symlinks) ONCE at `load_config()` time, freeze in `Config` (a mid-life cwd change can never move the containment boundary); default = server-process cwd at load. Refs: data-model.md §8 (Workflow root), contracts/workflow-surface-contracts.md §4. **FR-009, FR-025** (env semantics documented later in T026/T027)
+- [x] T002 Add ADDITIVE `workflow` fixture to `tests/conftest.py`: dual-backend parametrization reusing the existing `backend` fixture's env (FR-024 parity by construction), pointing `MCP_SKILLS_WORKFLOW_ROOT` at a `tmp_path` subdirectory; no existing fixture/assertion modified. **FR-024**
 
 **Checkpoint**: config knob + fixture ready; foundational core can begin.
 
