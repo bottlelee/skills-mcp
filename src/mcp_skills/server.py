@@ -13,6 +13,7 @@ from mcp.types import CallToolResult, TextContent
 from .config import Config, load_config
 from .service import ServiceError, SkillsService
 from .store import make_backend
+from .workflow import WorkflowService
 
 HERE = Path(__file__).parent
 TEMPLATE_PATH = HERE.parent / "templates" / "skill.md"
@@ -313,6 +314,15 @@ def _register_write_tool(server: FastMCP, name: str, fn, description: str,
 def build_server(config: Config | None = None) -> FastMCP:
     config = config or load_config()
     service = SkillsService(config, make_backend(config))
+    # 004/T011 (plan D-03): the workflow service is constructed BESIDE
+    # SkillsService, sharing the frozen canonical root (config.workflow_root,
+    # T001/data-model §8). Construction is side-effect-free (D-16 hermeticity
+    # pin — creates NO directory/file, touches NO store) and the workflow/
+    # package never imports store/ (FR-024), so behavior is identical under
+    # local and sqlite configs. ONE instance is shared by every concurrent
+    # tool call; thread-safety rides the ledger boundary itself (workflow/
+    # service.py module docstring).
+    workflow_service = WorkflowService(config.workflow_root)
 
     server = FastMCP("skills", instructions=INSTRUCTIONS)
 
@@ -397,6 +407,32 @@ def build_server(config: Config | None = None) -> FastMCP:
                    {"scope": (str, ...), "skill_id": (str, ...),
                     "outcome": (str, ...), "notes": (str | None, None),
                     "session": (str | None, None)})
+
+    # 004/T011 (plan D-01/D-02; FR-001/FR-021/FR-022/FR-023): the first of
+    # the three additive workflow tools. Registered through the SAME
+    # _register_tool + param_spec machinery — the envelope (_ok/_fail/_wrap)
+    # is reused verbatim, so FR-021's blanket INTERNAL_ERROR containment
+    # applies unchanged; no new resources, no changed_uris (workflow writes
+    # touch no MCP resource — _register_write_tool's notification path is
+    # NOT used). Wire params per contracts/ledger-contract.md §1:
+    # ``run_id`` is deliberately NON-sentinel ``(str | None, None)`` —
+    # ``run_dispatched`` legitimately omits/nulls it (auto-allocation, §4),
+    # and the "non-dispatch types require run_id" validation is owned by the
+    # ledger layer (WORKFLOW_VALIDATION_ERROR), which a boundary sentinel
+    # cannot express conditionally. There is NO wire channel for
+    # ``event_id``/``at`` (US1-AS10 — envelope identity is server-assigned;
+    # extra kwargs are dropped by the existing FastMCP kwargs filter).
+    _register_tool(server, "workflow_record_event", workflow_service.record_event,
+                   "記錄一次 workflow 生命週期事件到 feature 目錄的權威事件帳本（events.jsonl）。"
+                   "type 七種：run_dispatched / session_bound / state_transition / metrics_backfilled / "
+                   "commit_landed / recovery_scan / ledger_migrated。"
+                   "feature 為 workflow root 下的 feature 目錄（相對路徑或 root 內絕對路徑；約束不得逃逸 root）。"
+                   "run_id 僅 run_dispatched 可省略（自動分配 r###），其他型別必附既有 run_id。"
+                   "event_id/at 由 server 端指派（無 wire 通道）。"
+                   "冪等鍵命中回傳既有記錄（appended: false）；拒絕回傳 WORKFLOW_* 代碼，message 指明違規欄位/行/值與修復路徑。",
+                   {"feature": (str, ...), "run_id": (str | None, None),
+                    "stage": (str, ...), "type": (str, ...),
+                    "payload": (dict, ...)})
 
     return server
 
