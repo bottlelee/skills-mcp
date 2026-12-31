@@ -62,6 +62,11 @@ class Config:
     archive_keep_days: int
     http_port: int
     http_token: str | None
+    # FR-009 containment root for feature ledgers (FR-025 knob
+    # ``MCP_SKILLS_WORKFLOW_ROOT``). Canonicalized (symlinks resolved) ONCE at
+    # ``load_config()`` time and frozen here — a mid-life cwd change can never
+    # move the containment boundary (data-model.md §8).
+    workflow_root: Path
 
     # --- derived helpers -------------------------------------------------
     @property
@@ -99,6 +104,14 @@ def load_config() -> Config:
         data = str(home / "skills.db")
     data_path = Path(data)
 
+    # FR-009/FR-025 (data-model.md §8; workflow-surface-contracts.md §4):
+    # containment root for feature ledgers. Canonicalized (symlinks resolved,
+    # non-strict) ONCE here — the frozen ``Config`` guarantees a mid-life cwd
+    # change can never move the boundary. Default = server-process cwd at
+    # config load (A4/OQ-008: unset ⇒ cwd).
+    workflow_raw = _get_str("MCP_SKILLS_WORKFLOW_ROOT", None)
+    workflow_root = Path(workflow_raw or Path.cwd()).resolve()
+
     return Config(
         store=store,
         home=home,
@@ -131,4 +144,5 @@ def load_config() -> Config:
         archive_keep_days=_get_int("MCP_SKILLS_ARCHIVE_KEEP_DAYS", 180, lo=0),
         http_port=_get_int("MCP_SKILLS_HTTP_PORT", 9527, lo=1, hi=65535),
         http_token=_get_str("MCP_SKILLS_HTTP_TOKEN", None),
+        workflow_root=workflow_root,
     )
