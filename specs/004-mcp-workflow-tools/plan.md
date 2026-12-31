@@ -59,7 +59,7 @@ specs/004-mcp-workflow-tools/
 │   ├── ledger-contract.md              # registration semantics: params, enums, payloads, ids, idempotency, enforcement, serialization, replay
 │   ├── gate-verdict-contract.md        # parser: bounds, structural rule set, reason codes, severity enum (N3), result shape
 │   └── workflow-surface-contracts.md   # tool surface, metrics query contract, error catalog, env knob, doc duties
-├── spec.md              # (input; gated — untouched this phase)
+├── spec.md              # (input; gated — received EXACTLY ONE sanctioned delta: the SC-005 audit-trail note, triage r012/T14; SC-002-note precedent; no other spec edit)
 ├── checklists/          # (input; specify-stage checklist)
 ├── events.jsonl         # (orchestrator ledger — NOT touched by this phase)
 ├── open-questions.jsonl # (orchestrator ledger — NOT touched)
