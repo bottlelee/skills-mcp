@@ -105,6 +105,39 @@ async def http_server(tmp, monkeypatch, *, token=None, kind: str = "local"):
         yield base
 
 
+@asynccontextmanager
+async def workflow_http_server(tmp, monkeypatch, *, token=None, kind: str = "local"):
+    """Serve a real server with an ISOLATED workflow root; yield ``(base, root)``.
+
+    ADDITIVE extension for 004/T024 — :func:`http_server` stays byte-verbatim
+    (pre-feature e2e suites are UNMODIFIED, SC-005); this helper layers
+    ``MCP_SKILLS_WORKFLOW_ROOT`` (FR-025/A4; workflow-surface-contracts §4) on
+    the SAME env mechanism (``store_env`` + monkeypatch) so the three workflow
+    tools run against a fresh canonical root instead of the server-process cwd.
+    The root is deliberately NOT created: ``WorkflowService`` construction is
+    side-effect-free (D-16 hermeticity pin) and the first ``run_dispatched``
+    append creates it (FR-011) — matching the ``workflow`` fixture's
+    uncreated-root discipline. ``token``/``kind`` semantics are identical to
+    :func:`http_server` (bearer gate / backend family).
+    """
+    from pathlib import Path
+
+    env = store_env(tmp, kind=kind)
+    workflow_root = Path(tmp) / f"workflow-root-{kind}"
+    env["MCP_SKILLS_WORKFLOW_ROOT"] = str(workflow_root)
+    if token is not None:
+        env["MCP_SKILLS_HTTP_TOKEN"] = token
+    else:
+        env["MCP_SKILLS_ALLOW_NO_AUTH"] = "1"
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    server = build_server()
+    app = build_app(server)
+    async with uvicorn_serve(app) as base:
+        yield base, workflow_root
+
+
 def _first_text(result) -> str:
     """Text of the first ``TextContent`` in a call/resource result.
 
