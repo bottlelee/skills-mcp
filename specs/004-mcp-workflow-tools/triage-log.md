@@ -258,3 +258,10 @@
   - **F8 LOW**：空字串 feature 解析到 root 本身（containment 内、語义 odd）。Remediation：拒絶空/`.` feature（建議）。
   - **F9 設計記録**：fold 僅 envelope 級験証（data-model §6 corrupt 模型即 envelope 級、登録侧験証補位）——非缺陷。
 - **処置**：全部 recorded non-blocking。**修復路由属 scope 問題**（交付判定已対 f66e737 作出、post-delivery code change 需用戶指示）——F1/F4/F5 為修復候選（単行級＋補钉）、F2/F3/F6 為裁決項（可併入 post-feature skill follow-up：F6 与 A11(d) 的 model 類型钉同一処）、F7/F8/F9 記録在案。用戶指示即可开修復 batch（修復後需容器 gate 重跑維持交付完整性）。
+
+## T25 — r087 記賬 stage 漂移：依 A12 修復（orchestrator、2026-12-31）
+
+- **finding**：e0420–e0424（r087 retrospective 記賬、5 行）使用 `stage="retrospective"`——不在 14 值枚舉（正確值 `retro`，OQ-001/T15）。根因：orchestrator 手寫記賬（manual shell append 路徑、無 server 驗證）；當時的 append 後驗證紀律僅查 parse＋唯一性、未查枚舉一致性。
+- **impact**：若進入 committed history，任何 fold／查詢（workflow_query_metrics／fold-dependent 註冊）會將該 5 行判為 class-3 corrupt 而 fail-closed——feature 自身台賬自我 corrupt（與 PF-1 警告場景同構）。
+- **adjudication**：依 ledger-contract §6 A12（「repair is manual/orchestrator decision」）原地修復為 `stage="retro"`；修復時該 5 行處 working-tree 狀態（503aa83 以來未 commit）——修復後首次進入 git history、無 committed history 改寫；記錄事件 e0425（recovery_scan）已於修復後 append。
+- **follow-up**：ledger skill「append 後驗證」條款（P_L 提案 v3）延伸涵蓋枚舉一致性（stage／type 在枚舉集內）——本事件暴露的 guardrail 缺口同批閉合。
