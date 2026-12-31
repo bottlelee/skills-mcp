@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 3
+version: 4
 created: '2026-12-30T16:46:28.148749+00:00'
-updated: '2026-12-30T17:14:05.834695+00:00'
+updated: '2026-12-31T12:47:05.795389+00:00'
 name: speckit-hyperdrive-ledger
 description: speckit-hyperdrive 的台賬格式契約與指標記錄機制——需要 append 或重放 events.jsonl／open-questions.jsonl、rename subagent 會話（會話命名）、批量 metrics 回填、重建 run 最終態（fold 重放）、或遇到舊 runs.jsonl 時載入。事件 payload schema、枚舉與協議在此；編排政策（何時記、如何路由、如何裁決）一律以 speckit-hyperdrive 為準。
 tags:
@@ -12,6 +12,7 @@ tags:
 depends_on:
 - opencode-session-metrics
 ---
+
 
 
 
@@ -34,13 +35,15 @@ speckit-hyperdrive 的台賬格式契約與指標記錄機制。本 skill 只回
 
 | type | 寫入時機 | payload |
 |---|---|---|
-| `run_dispatched` | 每次 dispatch subagent 前（就地同步） | skill、task_id、round、anchor{artifacts,summary}、constitution_hash、skill_version、agent、model、blocked_by?（並行依賴閘：阻塞任務的 task_id 清單，無則省略） |
+| `run_dispatched` | 每次 dispatch subagent 前（就地同步） | skill、task_id、round、anchor{artifacts,summary}、constitution_hash、skill_version、agent、model（`str | null`）、blocked_by?（並行依賴閘：阻塞任務的 task_id 清單，無則省略） |
 | `session_bound` | dispatch 返回 sessionID 時 | session_id、named、title |
 | `state_transition` | 每次狀態機合法轉換 | from、to、trigger、evidence? |
 | `metrics_backfilled` | 批量回填每條 | session_id、ended_at、duration_s、tokens{input,output,reasoning,cache_read}、notes |
 | `commit_landed` | commit 核驗通過後 | sha/anchor、integrate?（並行整合：{branch, integrated:true}，串行省略） |
 | `recovery_scan` | 恢復掃描時 | findings |
 | `ledger_migrated` | 舊格式 feature 首次建立事件時 | source、rows |
+
+`model` 契約形態：`str | null`——機械 dispatch 實踐全數 null（004 實測 77/77）；server enforcement 對齊屬 004 T24 F6／retrospective A5 修復 batch（對齊前經工具記錄須傳非 null model 字串）。
 
 示例（一個 run 的完整生命週期；最終態＝按 run_id 重放 fold）：
 
@@ -54,6 +57,8 @@ speckit-hyperdrive 的台賬格式契約與指標記錄機制。本 skill 只回
 
 **fold 定義**：status 取最後一條 `state_transition.to`；ended_at/duration_s/tokens 取最後一條 `metrics_backfilled`；session_id 取 `session_bound`。狀態機枚舉 pending | running | verified | failed | cancelled——合法轉換與終態不可變由 speckit-hyperdrive 規則 4 定義；`stage` 枚舉見下節 open-questions（同一套）。token 字段語義對齊 OTel GenAI semconv（gen_ai.usage.*）。
 
+**append 後驗證**：每次 append 後立即驗證目標 jsonl 逐行可解析為 JSON、event_id 全域唯一、且 envelope 欄位（stage／type）在本 skill 枚舉集內——events.jsonl 與 open-questions.jsonl 兩檔同查（004 教訓：event 行曾被誤寫入 open-questions.jsonl；r087 記賬 stage=retrospective 漂移曾依 T25 修復——append-only 歷史行不改寫，誤寫靠寫點驗證防範與捕捉）。
+
 ## open-questions.jsonl
 
 示例：
@@ -62,7 +67,7 @@ speckit-hyperdrive 的台賬格式契約與指標記錄機制。本 skill 只回
 {"oq_id":"OQ-003","stage":"plan","asked_at":"2026-12-24T10:20:00Z","question":"導出是否需要支持增量模式？","origin":{"category":"requirement-gap","trigger":"spec.md 未給出數據量級假設，plan 必須選定存儲與導出策略","source_artifact":"specs/003-x/spec.md"},"options":[{"label":"全量","recommended":false},{"label":"增量","recommended":true}],"resolution":{"chosen":"增量","by":"hyperdrive-auto","rationale":""},"prompt_fix_candidate":"specify 階段 prompt 增加默認契約：數據量級未指明時按增量設計並寫入 Assumptions"}
 ```
 
-- `stage` 枚舉：specify | boxer-check-specify | clarify | plan | boxer-check-plan | tasks | boxer-check-tasks | implement | boxer-accept | triage | summary
+- `stage` 枚舉（14 值）：specify | boxer-check-specify | clarify | plan | boxer-check-plan | tasks | boxer-check-tasks | implement | boxer-accept | triage | summary | precheck | metrics | retro——跨階段機械 run（precheck 檢查、metrics 回填、retro／summary 覆盤）必須使用對應新值，不得借用最近階段值；server validation 枚舉與 corrupt-line 格式檢查同用此 14 值集（004 feature OQ-001/T15/T22 裁決；11 值回拷會使使用新值的台賬自我 corrupt）
 - `origin.category` 枚舉：requirement-gap | terminology-ambiguity | tech-choice | scope-boundary | missing-default | acceptance-relaxation | gate-malformed
 - `prompt_fix_candidate` 必填；append-only。
 
@@ -75,6 +80,7 @@ dispatch 返回 sessionID 的同一時刻（與 append session_bound 並行）re
 - 標題＝`{run_id}·{stage}`；implement 階段的任務另附任務編號與簡名（例：`r041·implement/T023-restore-seed`）
 - 只編碼身份、不編碼狀態：欄位與 events.jsonl 的 run_id/stage/anchor 一一對應、可雙向互查；標題 ≤50 字元（TUI 截斷顯示）
 - rename 失敗：該條 session_bound 記 named=false，不阻塞 dispatch 與後續流程（同批量回填的降級模式）
+- rename 結果驗證：`opencode api session.get --param sessionID=<id>` 回傳包裹於 `{data:{...}}`——須讀 `.data.title`（頂層無 `title` 欄位；直接取 `.title` 恆為 None，導致 named=false 誤報——004 r001/r002 實例）；誤報行保留不改寫（append-only），僅修驗證方法
 
 ## 批量 metrics 回填協議
 
@@ -82,6 +88,16 @@ dispatch 返回 sessionID 的同一時刻（與 append session_bound 並行）re
 - 機制：dispatch 一個 metrics subagent，載入 skill `opencode-session-metrics`（resource：`skills://skill/global/opencode-session-metrics`），按其步驟執行，argv $1＝subagent sessionID；傳入該批全部待回填 sessionID，它逐 id 各執行一次 stage-1（只按 id 查單行、不做全表掃描），回傳多行 JSON
 - 寫回：orchestrator 逐條 append metrics_backfilled 事件——status 不由回填改動：終態只經狀態機轉換，metrics 不改狀態
 - 降級：單 id 失敗僅該條記 null + notes 註明原因，不阻塞其他條與整批
+
+## workflow 記錄工具（004 已交付）
+
+004 交付（f66e737）的三個 workflow 工具是手動 shell append 之外的首選讀寫入口——envelope 由 server 端 assigned（caller 不傳 `event_id`／`at`），冪等、狀態機與 corrupt 檢查內建：
+
+- `workflow_record_event`——記錄七類事件（payload 契約見本 skill events.jsonl 節表格）
+- `workflow_parse_gate`——解析 gate-json、fail-closed（severity enforcement 枚舉 {CRITICAL,HIGH,MEDIUM,LOW}）
+- `workflow_query_metrics`——fold 重放＋metrics 查詢（唯讀；missing ledger 回 `ledger_present:false` 空結果而非錯誤）
+
+工具不可用或被拒時回退手動 shell append——append 後驗證紀律仍適用。
 
 ## 舊格式兼容
 

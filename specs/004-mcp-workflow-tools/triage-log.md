@@ -265,3 +265,10 @@
 - **impact**：若進入 committed history，任何 fold／查詢（workflow_query_metrics／fold-dependent 註冊）會將該 5 行判為 class-3 corrupt 而 fail-closed——feature 自身台賬自我 corrupt（與 PF-1 警告場景同構）。
 - **adjudication**：依 ledger-contract §6 A12（「repair is manual/orchestrator decision」）原地修復為 `stage="retro"`；修復時該 5 行處 working-tree 狀態（503aa83 以來未 commit）——修復後首次進入 git history、無 committed history 改寫；記錄事件 e0425（recovery_scan）已於修復後 append。
 - **follow-up**：ledger skill「append 後驗證」條款（P_L 提案 v3）延伸涵蓋枚舉一致性（stage／type 在枚舉集內）——本事件暴露的 guardrail 缺口同批閉合。
+
+## T26 — Token budget 完全取消（用戶裁決、2026-12-31）
+
+- **ruling**：用戶指示「cancel the tokens budget」——hyperdrive 工作流的 token budget 機制完全取消：無預算值（run／stage／feature 三級）、無超預算 halt、無累計消耗呈報。取代 2026-12-30「降為參考值、不強制」裁決。
+- **scope**：tokens 仍記錄於台賬 metrics_backfilled（audit 數據；fold／metrics schema 不變——004 已交付 server 契約不受影響）。取消的是預算框架、非 metrics 記錄。heartbeat-governor skill（cron 預算暫停）為另一事項、不在本裁決範圍。
+- **codification**：hyperdrive 規則 16 → 取消注記（P-H `prop-20261231-131916-bf6aad6bfad4`、v20→v21；內容 20476 B——刪除縮小 body 回落 20480 上限內、餘量僅 4 B，P2-09 拆分議題仍 open）＋summary 自動分析「預算消耗核對」移除（P-S `prop-20261231-131916-37b9ba7d415c`、v7→v8）——両案 validated、apply 待用戶同意。
+- **歷史存檔**：004 累計 burn 5,418,022（覆蓋 59/86）存檔於 retrospective.md §②；原提議值 run 40k／stage 150k／feature 600k 作廢。

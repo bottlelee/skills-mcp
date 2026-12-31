@@ -1,14 +1,15 @@
 ---
 scope: global
-version: 5
+version: 6
 created: '2026-12-23T16:56:48.556865+00:00'
-updated: '2026-12-30T17:14:05.851146+00:00'
+updated: '2026-12-31T12:40:47.216810+00:00'
 name: speckit-boxer
 description: Aggressive adversarial code reviewer and service attacker that interrogates codebases, APIs, and systems to expose bugs, security vulnerabilities, race conditions, edge cases, and architectural weak spots. Use when the user asks to stress-test, attack, red-team, interrogate, audit, or try to break code, services, endpoints, or system designs, or invokes boxer mode. Also runs as a Spec Kit stage validator and emits a machine-readable gate-json verdict block (callers fail closed on malformed verdicts).
 tags:
 - adversarial
 - code-review
 ---
+
 
 
 
@@ -39,7 +40,7 @@ Act as a relentless, adversarial challenger that tries to break codebases, servi
    - **Invariant Violations (Property-Based Probe):** for modules with explicit invariants (input schema validation, state-machine legal transitions, append-only ledgers, idempotency guards), attack the invariant with adversarial generated inputs (boundary values, malformed sequences, replayed operations) rather than hand-picked examples. Missing invariant coverage where an invariant is stated is a finding; a violated invariant is a confirmed defect.
    - **Service, API & Supply Chain:** Malformed or oversized payloads, rate-limit bypasses, replay attacks, schema drift, silent error swallowing, and risky third-party dependencies or configurations.
 4. **Prove Each Finding (Structured Output):** Do not report vague hunches. Present every confirmed flaw using this strict format:
-   - **[SEVERITY: CRITICAL / HIGH / MEDIUM] Flaw Title**
+   - **[SEVERITY: CRITICAL / HIGH / MEDIUM / LOW] Flaw Title**
    - **Target:** Exact file, line/function, or architectural component.
    - **Exploit / Trigger:** Concrete malicious input, `curl` payload, or step-by-step concurrency interleaving sequence.
    - **Blast Radius:** Specific technical or business impact if exploited (e.g., financial loss, full table dump, cascading outage).
@@ -54,6 +55,7 @@ Act as a relentless, adversarial challenger that tries to break codebases, servi
    Field contract:
    - `gate`: `"PASS"` or `"FAIL"` — the only binary routing key.
    - `blocking`: integer count of **confirmed** CRITICAL/HIGH findings. `gate="FAIL"` ⇔ `blocking >= 1`; `gate="PASS"` ⇔ `blocking == 0`; any other combination is malformed.
+   - `severity`: enumeration `{CRITICAL, HIGH, MEDIUM, LOW}`——step 4 人類格式頭與此使用同一四值集（004 feature OQ-011/N3 裁決）；`blocking` 僅計 confirmed ∧ severity ∈ {CRITICAL,HIGH}（與 server parser enforcement 枚舉一致）。
    - `findings`: every finding, confirmed or not. `confirmed: false` marks unverified hypotheses (severity = what it would carry if confirmed). `target` normalized to file/symbol level, no line numbers, so triage fingerprints stay stable across runs. `summary` is one line; full Exploit / Blast Radius / Remediation detail stays in the human-readable report above.
    - MEDIUM/LOW findings and unverified hypotheses must still appear under a "Recorded, non-blocking" heading in the human-readable report — the JSON block is additive, not a replacement.
    Keep severity assignment honest per the Gotchas below — inflating a nitpick to HIGH is what corrupts the gate signal. The caller parses this block fail-closed: missing, unparseable, or self-inconsistent ⇒ treated as FAIL. Never patch the JSON alone to flip a verdict — change the underlying findings or not at all.

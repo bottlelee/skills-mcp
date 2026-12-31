@@ -7,7 +7,7 @@
   - retrospective **落地**（r087：f567dd0、+531 行——七節＋附錄 A 86 runs／B mermaid DAG）
 - HYPERDRIVE 模式：ON（全自動；open questions 自動採納、高危操作才停）
 - 階段輪次／attempt：T1–T25 strikes all =1（無三振）；implement 31/31 任務全數 round 1 落地、0 重派；stage rework 3 輪（specify/plan/tasks、全単輪收口）＋1 執行缺口修復（r080/T23）
-- 累計 token 消耗：uncached burn **5,418,022**（覆蓋 59/86 runs——参考值口徑、用戶裁決不強制、消耗如实呈報；明細見 retrospective.md §②）
+- Token budget：**已完全取消**（用戶裁決 2026-12-31、T26）——無預算值、無超預算 halt、無累計消耗呈報；tokens 僅作為 audit 數據記錄於台賬 metrics_backfilled（fold／metrics 格式不變）。歷史數字存檔（burn 5,418,022、覆蓋 59/86——retrospective.md §②）。技能固化提案（validated、apply 待用戶同意）：P-H hyperdrive 規則 16 取消注記（v20→v21、20476 B）＋P-S summary「預算消耗核對」移除（v7→v8）
 - 未解決問題摘要：OQ-001–017 全數自動採納閉環。**post-feature 提案待用戶同意（apply gate）**：
   - P_L `speckit-hyperdrive-ledger` v3→v4 — `prop-20261231-124705-753418e5ba92`（PF-1 stage 枚舉 11→14；PF-2 rename 驗證 `.data.title`；PF-4 `model` str|null 契約形態＋workflow 三工具節；append 後驗證紀律：misfile 教訓＋T25 枚舉一致性）
   - P_B `speckit-boxer` v5→v6 — `prop-20261231-124047-0d97a91d7b79`（PF-3 severity 枚舉 {CRITICAL,HIGH,MEDIUM,LOW} step 4＋step 6 統一）
