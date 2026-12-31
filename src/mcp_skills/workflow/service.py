@@ -122,8 +122,18 @@ from mcp_skills.service import ServiceError
 
 from .fold import fold_ledger
 from .gate import parse_gate
-from .ledger import CODE_ROOT_ESCAPE, LEDGER_NAME, LedgerIO
+from .ledger import (
+    CODE_ROOT_ESCAPE,
+    CODE_VALIDATION_ERROR,
+    LEDGER_NAME,
+    LedgerIO,
+    # T24/F7 addendum (r090) — package-internal shared typed-stat helper:
+    # service.py is LedgerIO's sole consumer, and ONE source of the
+    # ENAMETOOLONG discipline beats a second copy of the wrap here.
+    _stat_typed,
+)
 from .paths import (
+    WorkflowPathError,
     WorkflowRootEscapeError,
     canonicalize_root,
     resolve_feature_path,
@@ -302,7 +312,9 @@ class WorkflowService:
         example.
 
         Error mapping: every refusal arrives as a ``ServiceError``
-        carrying a §3 catalog code — ROOT_ESCAPE mapped here;
+        carrying a §3 catalog code — ROOT_ESCAPE mapped here (and the
+        presence stat's ENAMETOOLONG, ≤3.12, T24/F7 addendum r090 —
+        same caller-input discipline, typed via ``_stat_typed``);
         VALIDATION_ERROR/LEDGER_CORRUPT raised by fold — passed through
         UNCHANGED to ``server._fail``; unexpected internal failures ride
         ``server._wrap``'s blanket branch verbatim (FR-021/FR-022 — the
@@ -315,6 +327,11 @@ class WorkflowService:
             feature_dir = resolve_feature_path(self.root, feature)
         except WorkflowRootEscapeError as exc:
             raise ServiceError(CODE_ROOT_ESCAPE, str(exc)) from exc
+        except WorkflowPathError as exc:
+            # T24/F7/F8 — same typed mapping as the registration boundary
+            # (WORKFLOW_VALIDATION_ERROR for unresolvable/degenerate
+            # features; never raw, never a root write).
+            raise ServiceError(CODE_VALIDATION_ERROR, str(exc)) from exc
 
         # Wire semantics "int|null default 3": omission/null are already
         # resolved to 3 by the boundary; the None guard covers direct
@@ -324,7 +341,18 @@ class WorkflowService:
             top_n = 3
 
         ledger_path = feature_dir / LEDGER_NAME
-        if not ledger_path.exists():
+        # T24/F7 addendum (r090): the presence stat is typed — ≤3.12
+        # ``Path.exists()`` raises ENAMETOOLONG for an over-long feature
+        # (ancestor chain existing — measured r090; 3.14+ returns False
+        # and the P5 empty-result path below runs EXACTLY as before).
+        # Same caller-input class as F7 ⇒ WorkflowPathError + the SAME
+        # mapping as the containment step above; other errnos stay raw
+        # (FR-021 blanket — environment failures are not caller input).
+        try:
+            ledger_present = _stat_typed(ledger_path, feature)
+        except WorkflowPathError as exc:
+            raise ServiceError(CODE_VALIDATION_ERROR, str(exc)) from exc
+        if not ledger_present:
             # P5 (§2.1 step 2): absent ledger ⇒ empty result, NOT an
             # error. fold_ledger([], top_n) IS the zeroed shape (pinned
             # by T017) and validates top_n first — one validation
@@ -332,14 +360,12 @@ class WorkflowService:
             # above: an escaping feature refuses here regardless of
             # ledger presence.
             folded = fold_ledger([], top_n)
-            ledger_present = False
         else:
             # §2.1 step 3 — whole-file read WITHOUT lock (FR-008:
             # rename atomicity guarantees a complete file). Read-only
             # (FR-018): bytes read + in-memory decode/split only.
             raw = ledger_path.read_bytes()
             lines = raw.decode("utf-8", errors="replace").splitlines()
-            ledger_present = True
             # §2.1 steps 4–6 — fold owns the corrupt scan (ANY corrupt
             # line ⇒ WORKFLOW_LEDGER_CORRUPT fail-closed, FR-020) +
             # fold + aggregation; typed refusals pass through unchanged.

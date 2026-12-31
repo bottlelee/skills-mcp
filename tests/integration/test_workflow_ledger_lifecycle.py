@@ -148,6 +148,7 @@ interaction is introduced — N2 corrupt-line semantics belong to T022's matrix.
 """
 from __future__ import annotations
 
+import errno
 import json
 import re
 from collections import Counter
@@ -1343,3 +1344,318 @@ def test_sc002_crash_resume_replay_equivalence(wsf):
         keyed = Counter(k for k in (_idempotency_key(ln) for ln in lines) if k)
         for key, count in keyed.items():
             assert count == 1, f"duplicate keyed line for {key}"
+
+# ============================================================================
+# T24 findings — r088 A5 fix batch (post-delivery; RED-first per dispatch)
+# ============================================================================
+
+def test_t24_f1_trailing_newline_run_id_refused_at_wire(wsf):
+    """T24/F1 (caller-side leg, third anchor beyond the two _classify_line
+    anchors): a caller-supplied run_id carrying a trailing newline
+    ("r001\\n") passed ``_validate_params``' ``RUN_ID_RE.match()`` —
+    Python's ``$`` matches before a trailing newline — and would have been
+    STORED, where the fold-side fullmatch then refused the SAME line (the
+    tool would be self-seeding a corrupt line — violating the F1 finding's
+    own premise that the tool never produces one). Post-fix the wire
+    boundary uses the same fullmatch discipline: the injection is refused
+    as WORKFLOW_VALIDATION_ERROR and NOTHING is written.
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f1-wire"
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, feature, "r001\n", "run_dispatched", _dp())
+    assert excinfo.value.code == CODE_VALIDATION
+    assert not _ledger_bytes(root, feature)      # zero writes on refusal
+
+
+def test_t24_f2_recovery_scan_unknown_run_accepted_ghost_fold(wsf):
+    """T24/F2 pin (correction-of-record — ZERO behavior change): the
+    ``recovery_scan`` run-existence exemption is BY DESIGN — a recovery-
+    time event's job is recording findings about runs whose records are
+    incomplete or MISSING, so a scan referencing an unknown run_id is
+    legitimate; adding the §6 run-existence check there would break
+    recovery semantics (ledger-contract §6 clarification line, T24/F2).
+
+    Pinned: (a) unknown-run recovery_scan registers cleanly (current
+    behavior — no WORKFLOW_NOT_FOUND), while the contrast type
+    (session_bound) + the SAME unknown run IS refused (the exemption is
+    recovery_scan-specific — the §6 run-existence row governs the other
+    lifecycle types); (b) the fold shows the scanned run as a documented
+    GHOST — a pending entry with every identity field null (honest
+    visibility of a run that was only ever scanned, never dispatched).
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f2"
+    _dispatch(service, feature, "r001")            # ledger scaffold
+
+    # (a) unknown-run recovery_scan — accepted (the exemption)
+    res = _rec(service, feature, "r999", "recovery_scan",
+               _rs(("r999: records incomplete — dispatch line missing",)))
+    assert res["ok"] is True and res["appended"] is True
+    assert res["warnings"] == []
+
+    # contrast: another lifecycle type + the SAME unknown run ⇒ refused
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, feature, "r999", "session_bound", _sb())
+    assert excinfo.value.code == CODE_NOT_FOUND
+
+    # (b) fold ghost shape — documented expected (contract §6 clarification)
+    q = service.query_metrics(feature)
+    assert q["ok"] is True
+    ghost = next(r for r in q["runs"] if r["run_id"] == "r999")
+    assert ghost["status"] == "pending"
+    assert ghost["resolved"] is False
+    for field in ("stage", "task_id", "round", "skill", "agent", "model",
+                  "constitution_hash", "skill_version", "anchor"):
+        assert ghost[field] is None, f"ghost field {field} must be null"
+    assert ghost["blocked_by"] == []
+    assert ghost["session_id"] is None
+    assert ghost["backfill"] == "missing"
+    assert ghost["last_event"]["type"] == "recovery_scan"
+
+
+def test_t24_f3_dep_gate_refusal_echo_truncated(wsf):
+    """T24/F3: the dep-gate refusal message echoes caller-controlled task
+    names — pre-fix a blocked_by element was echoed VERBATIM into the
+    refusal message (an unbounded element echoed up to the full payload;
+    even within the post-F3 2 KB element bound, a 2 KB unmet name echoed
+    2 KB into the message). Post-fix each echoed value is truncated to
+    ≤200 chars with an explicit marker — the refusal message is no longer
+    an amplification surface for caller-controlled sizes (the truncation
+    is explicit, never silent).
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f3-dep"
+    _dispatch(service, feature, "r001")            # scaffold; T1 pending
+    long_name = "x" * 2000                         # ≤2 KB element (F3 bound)
+    with pytest.raises(ServiceError) as excinfo:
+        _dispatch(service, feature, "r002", task_id="T2", round_=1,
+                  blocked_by=[long_name])
+    assert excinfo.value.code == CODE_DEP_UNMET
+    msg = excinfo.value.message
+    assert long_name not in msg                    # NOT echoed verbatim
+    assert "[echo truncated" in msg                # explicit truncation marker
+    # the refusal still names the fact: unmet task(s), no verified run
+    assert "blocked_by" in msg
+
+
+def test_t24_f6_model_null_dispatch_roundtrip(wsf):
+    """T24/F6 end-to-end: the live orchestrator's actual dispatch shape
+    (``model: null`` — 77/77 of 004's own ledger lines) registers cleanly
+    through the service and the fold reports model null. Pre-fix this was
+    a hard WORKFLOW_VALIDATION_ERROR on the first mechanical dispatch —
+    the tool would have refused 100% of live orchestrator traffic.
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f6"
+    res = _rec(service, feature, "r001", "run_dispatched", _dp(model=None))
+    assert res["ok"] is True and res["appended"] is True
+
+    lines = _parse_lines(_ledger_bytes(root, feature))
+    assert lines[-1]["payload"]["model"] is None
+
+    q = service.query_metrics(feature)
+    run = next(r for r in q["runs"] if r["run_id"] == "r001")
+    assert run["model"] is None
+
+
+def test_t24_f7_null_byte_feature_typed_at_service(wsf):
+    """T24/F7 (service-level — the dispatch's RED test): a null-byte
+    feature arrives as a typed WORKFLOW_VALIDATION_ERROR, NOT a raw
+    ValueError — pre-fix the raw ValueError escaped to the wiring layer's
+    blanket branch (FR-021-compliant but untyped: no catalog code). Pinned
+    on BOTH tool methods that resolve the feature (record_event pre-lock
+    containment + query_metrics step 1). Zero creation on the refusal.
+    """
+    service, root = wsf
+    for call in (
+        lambda: _rec(service, "bad\0feature", "r001", "run_dispatched",
+                     _dp()),
+        lambda: service.query_metrics("bad\0feature"),
+    ):
+        with pytest.raises(ServiceError) as excinfo:
+            call()
+        assert excinfo.value.code == CODE_VALIDATION
+    # zero creation: the root was never populated (refusal is pre-lock)
+    assert not root.exists()
+
+
+def test_t24_f8_empty_and_dot_feature_refused_zero_creation(wsf):
+    """T24/F8: an empty-string or ``.`` feature resolves to the workflow
+    root ITSELF — pre-fix that was ACCEPTED and the ledger (plus lock
+    file) would be written at the root, outside any feature directory.
+    Post-fix: degenerate features are refused (WORKFLOW_VALIDATION_ERROR)
+    on BOTH tool methods, with ZERO creation — nothing is written at the
+    root (the pre-fix write target stays absent).
+    """
+    service, root = wsf
+    for feature in ("", "."):
+        with pytest.raises(ServiceError) as excinfo:
+            _rec(service, feature, "r001", "run_dispatched", _dp())
+        assert excinfo.value.code == CODE_VALIDATION
+        with pytest.raises(ServiceError) as excinfo:
+            service.query_metrics(feature)
+        assert excinfo.value.code == CODE_VALIDATION
+    # zero creation: no events.jsonl / lock file at the root
+    assert not (root / LEDGER_NAME).exists()
+    assert not (root / LOCK_NAME).exists()
+
+
+# ============================================================================
+# T24/F7 addendum (r090) — ENAMETOOLONG: the boundary's stat/mkdir surfaces
+# ============================================================================
+# r088 (52f71b4) closed the F7 raw-escape at the RESOLVE boundary: an
+# ENAMETOOLONG feature that ``resolve()`` surfaces becomes a typed
+# WORKFLOW_VALIDATION_ERROR. Measured (r088: 3.11/3.12/3.14; r090:
+# 3.12.16 container + 3.14.10 host): ``resolve()`` never surfaces it —
+# non-strict resolve stats NOTHING, missing trailing components pass
+# through untouched, containment holds. The FIRST syscalls that actually
+# surface ENAMETOOLONG are INSIDE the boundary:
+#   * the append-time ``feature_dir.mkdir`` — ALL measured runtimes raise
+#     (regardless of whether the root exists: a missing ancestor takes
+#     the parents-recursion and the retry still hits the over-long leaf);
+#   * the §7 step-0 / query presence ``Path.exists()`` — ≤3.12 raises
+#     the OSError, 3.14+ returns False (measured r090) — BUT only when
+#     the ancestor chain exists: a MISSING root short-circuits stat to
+#     ENOENT (ignored → False) on every runtime (measured r090 — the
+#     RED phase of this very batch caught it). The escape therefore
+#     needs the post-first-dispatch state (root exists), which is the
+#     standing state of a live server.
+# Both were raw OSErrors (wire-safe via the FR-021 blanket, but UNTYPED —
+# the same defect class the F7 finding names). This subsection pins the
+# closure: ENAMETOOLONG on either surface is a typed refusal; every OTHER
+# errno stays raw (environment failures are not caller input — masking
+# them would be wrong).
+
+LONG_FEATURE = "a" * 300   # > NAME_MAX (255) — measured r090: resolve
+                           # passes, stat (≤3.12) and mkdir raise
+
+
+def _runtime_stat_raises_enametoolong(existing_dir) -> bool:
+    """Probe THIS runtime's ``Path.exists()`` answer for an over-long name
+    under an EXISTING ancestor dir (the r088 F7 symlink-loop pattern —
+    assert against the behavior the RUNNING runtime actually has, never
+    against a version assumption). The ancestor MUST exist: a missing one
+    short-circuits stat to ENOENT → ``False`` on every runtime (measured
+    r090 — the probe must mirror the escaped state, not the hermetic one).
+    """
+    try:
+        (existing_dir / LONG_FEATURE / LEDGER_NAME).exists()
+    except OSError:
+        return True
+    return False
+
+
+def test_t24_f7_addendum_enametoolong_dispatch_typed_not_raw(wsf):
+    """T24 F7 addendum (r090) — the dispatch's RED test: a feature name
+    longer than NAME_MAX passes containment (resolve() is non-strict —
+    measured 3.11/3.12/3.14) and the FIRST syscall that surfaces
+    ENAMETOOLONG is the append-time ``feature_dir.mkdir`` (measured: host
+    3.14.10 + container 3.12.16) — pre-fix a RAW OSError escaped the
+    service layer (FR-021-compliant via the blanket branch, but untyped:
+    no catalog code for clients to branch on). Post-fix: typed
+    WORKFLOW_VALIDATION_ERROR on EVERY runtime (mkdir surfaces
+    ENAMETOOLONG on both measured versions — no version split on this
+    leg). Zero ledger bytes; the only possible residue is the empty root
+    itself (``mkdir(parents=True)`` creates it before the over-long leaf
+    fails — measured r090).
+    """
+    service, root = wsf
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, LONG_FEATURE, "r001", "run_dispatched", _dp())
+    assert excinfo.value.code == CODE_VALIDATION
+    # zero creation: no feature directory, no lock file, no ledger — the
+    # root itself may exist but stays EMPTY (parents-then-fail, above)
+    assert not root.exists() or list(root.iterdir()) == []
+
+
+def test_t24_f7_addendum_enametoolong_nondispatch_typed_not_raw(wsf):
+    """T24 F7 addendum (r090): the step-0 STAT leg — version-aware (the
+    r088 symlink-loop probe-then-assert pattern), in the ESCAPED state
+    (root exists — the standing state of a live server; with a missing
+    root every runtime answers ENOENT→False and the typed NOT_FOUND
+    refusal fires instead — measured r090):
+    * ≤3.12: ``Path.exists()`` raises ``OSError(ENAMETOOLONG)`` on the
+      pre-lock stat (measured container 3.12.16) — pre-fix a RAW OSError
+      escaped; post-fix typed WORKFLOW_VALIDATION_ERROR.
+    * 3.14+: ``exists()`` returns False (measured host 3.14.10) — the
+      PRE-EXISTING typed WORKFLOW_NOT_FOUND refusal (ledger absent — a
+      legal, typed answer for a feature that can never have one).
+    Either way the invariant is the same: NEVER a raw OSError. Zero
+    creation: the root stays EMPTY (no feature dir, no lock, no ledger).
+    """
+    service, root = wsf
+    root.mkdir(parents=True)        # post-first-dispatch state (above)
+    stat_raises = _runtime_stat_raises_enametoolong(root)
+
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, LONG_FEATURE, "r001", "session_bound", _sb())
+    expected = CODE_VALIDATION if stat_raises else CODE_NOT_FOUND
+    assert excinfo.value.code == expected
+    assert list(root.iterdir()) == []   # ZERO creation under the root
+
+
+def test_t24_f7_addendum_enametoolong_query_typed_or_empty(wsf):
+    """T24 F7 addendum (r090): the QUERY leg — the same version skew on
+    ``query_metrics``'s presence stat, in the escaped state (root exists
+    — with a missing root every runtime answers ENOENT→False and the P5
+    empty result fires instead — measured r090):
+    * ≤3.12: raw ``OSError(ENAMETOOLONG)`` escape (measured container
+      3.12.16) — post-fix typed WORKFLOW_VALIDATION_ERROR (the SAME
+      mapping as the containment step above: caller input, never raw).
+    * 3.14+: ``exists()`` returns False (measured host 3.14.10) — the P5
+      empty-result path (``ledger_present: false``, zeroed aggregates):
+      NOT an escape, unchanged behavior, nothing to close.
+    Zero creation either way (the query path never creates — FR-018).
+    """
+    service, root = wsf
+    root.mkdir(parents=True)        # post-first-dispatch state (above)
+    stat_raises = _runtime_stat_raises_enametoolong(root)
+
+    if stat_raises:
+        with pytest.raises(ServiceError) as excinfo:
+            service.query_metrics(LONG_FEATURE)
+        assert excinfo.value.code == CODE_VALIDATION
+    else:
+        res = service.query_metrics(LONG_FEATURE)
+        assert res["ok"] is True
+        assert res["ledger_present"] is False
+        assert res["runs"] == []
+    assert list(root.iterdir()) == []   # query is read-only (FR-018)
+
+
+def test_t24_f7_addendum_other_oserror_stays_raw(wsf):
+    """T24 F7 addendum (r090) — the boundary-discipline pin: ONLY
+    ENAMETOOLONG is typed. An ENOTDIR mkdir failure (a caller feature
+    path whose parent component is a REGULAR FILE — structural, not a
+    name-length problem) must stay a RAW OSError: EACCES/ENOSPC/EROFS/
+    ENOTDIR-class failures are ENVIRONMENT failures, NOT caller input —
+    masking them as WORKFLOW_VALIDATION_ERROR would hide system errors
+    behind caller mistakes (the FR-021 blanket branch is their correct
+    path). Runtime-independent (pathlib + kernel agree on both measured
+    versions: os.mkdir surfaces ENOTDIR, parents-recursion is NOT taken
+    because ENOTDIR is not FileNotFoundError).
+    """
+    service, root = wsf
+    root.mkdir(parents=True)                    # seed (fixture: uncreated)
+    (root / "blocker").write_text("not a directory")
+    with pytest.raises(OSError) as excinfo:
+        _rec(service, "blocker/sub", "r001", "run_dispatched", _dp())
+    assert excinfo.value.errno == errno.ENOTDIR
+    # (a ServiceError — typed — would NOT match pytest.raises(OSError);
+    #  the two error families are unrelated, so the pin above suffices)
+
+
+def test_t24_f7_addendum_containment_untouched(wsf):
+    """T24 F7 addendum (r090) — containment no-regression pin: the new
+    stat/mkdir wraps live INSIDE the boundary, AFTER containment —
+    ``WorkflowRootEscapeError`` must keep propagating untouched. A
+    traversal feature still refuses WORKFLOW_ROOT_ESCAPE (not
+    VALIDATION — the over-long CONTAINED feature of test 1 is refused
+    VALIDATION, proving the two classes stay disjoint), zero creation.
+    """
+    service, root = wsf
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, "../escape", "r001", "run_dispatched", _dp())
+    assert excinfo.value.code == CODE_ROOT_ESCAPE
+    assert not root.exists()                    # pre-lock refusal

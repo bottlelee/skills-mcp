@@ -673,3 +673,93 @@ def test_t17_refusal_discipline_recheck_zero_creation(wsf, etype):
     assert excinfo.value.code == CODE_NOT_FOUND
     assert not root.exists()            # zero creation — nothing anywhere
     assert _files_under(root) == []     # no dir, no lock, no ledger
+
+# ============================================================================
+# T24 findings (r088 A5 batch) — F1 trailing-newline event_id + F5
+# duplicate-hit corrupt-warning pin
+# ============================================================================
+
+def test_t24_f1_trailing_newline_event_id_is_corrupt_not_silent(wsf):
+    """T24/F1: an ``event_id`` carrying a trailing newline (``"e0001\\n"`` —
+    the JSON ``\\u000a`` escape; hand-tampering, the tool never produces
+    one) previously passed the REGISTRATION-side scan (``EVENT_ID_RE.match``
+    — Python's ``$`` matches before a trailing newline) while the fold side
+    (``fullmatch``) refused the SAME line: silent well-formedness on one
+    side, corruption on the other — and id reallocation could collide with
+    the tampered id with NO warning (the collision passed silently).
+
+    Post-fix both sides share ONE fullmatch discipline: the tampered line
+    classifies CORRUPT at registration, and the identity-level proceed
+    (recovery_scan) carries the ``WORKFLOW_LEDGER_CORRUPT:`` warning naming
+    it — the collision scenario is fail-visible, never silent.
+
+    RED-first note: pre-fix this test fails on ``len(warnings) == 1`` (the
+    pre-fix registration scan was SILENT — zero warnings on this ledger);
+    the query leg passes on both sides (fold already used fullmatch — the
+    consistency the fix restores on the registration side).
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f1"
+
+    # Seed ONLY the tampered line — no well-formed dispatch. This is the
+    # exact scenario where id reallocation reuses the colliding base id
+    # (the tampered line is invisible to id derivation on BOTH sides —
+    # fullmatch — so e0001 is reallocated; the difference post-fix is that
+    # the collision is now VISIBLE via the corrupt warning). The feature
+    # directory is seeded manually (no dispatch yet — the only clean-state
+    # creator) — fixture seeding per this file's docstring.
+    (root / feature).mkdir(parents=True)
+    raw = _envelope(event_id="e0001\n", type="recovery_scan",
+                    payload={"findings": ["tampered"]})
+    _inject_corrupt(root, feature, raw)          # line 1
+
+    res = _rec(service, feature, "r001", "recovery_scan", _rs(("f1",)))
+    assert res["ok"] is True and res["appended"] is True
+    assert len(res["warnings"]) == 1
+    warning = res["warnings"][0]
+    assert warning.startswith(WARNING_LEDGER_CORRUPT)
+    assert "line 1" in warning                   # names the tampered line
+    assert "event_id" in warning                 # names the dimension
+
+    # the fold side refuses the same line (fail-closed — unchanged by the
+    # fix; the registration side now AGREES with it)
+    with pytest.raises(ServiceError) as excinfo:
+        service.query_metrics(feature)
+    assert excinfo.value.code == CODE_LEDGER_CORRUPT
+    assert "event_id" in excinfo.value.message
+
+
+def test_t24_f5_duplicate_hit_under_corrupt_past_carries_warning(wsf):
+    """T24/F5 pin (mutant-verified r088): the idempotent-HIT path
+    (``_register_locked``'s duplicate branch) is a PROCEED path — under a
+    corrupt past it MUST carry the ``WORKFLOW_LEDGER_CORRUPT:`` warning
+    (A12/N2: EVERY proceed path, not only the append paths).
+
+    Pre-pin this branch's warning propagation was untested: a mutant
+    stripping it (``_duplicate_result(dup, key, payload, [])``) kept the
+    whole suite green (r086 F5 — the mutant survived). This test kills
+    that mutant: with the propagation stripped, ``corrupt_warnings`` is
+    empty and the test goes RED (verified r088 — mutant procedure and
+    evidence in the r088 report).
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f5"
+    _dispatch(service, feature, "r001")                       # well-formed run
+    lineno = _inject_corrupt(root, feature, "!!! not json !!!")   # line 2
+
+    snap = _snapshot(root)
+    res = _dispatch(service, feature, "r001")                 # same key ⇒ HIT
+    assert res["ok"] is True
+    assert res["appended"] is False                           # zero appends (§5)
+    assert res["duplicate"] is not None
+    assert res["event_id"]                                    # existing record's
+
+    corrupt_warnings = [w for w in res["warnings"]
+                        if w.startswith(WARNING_LEDGER_CORRUPT)]
+    assert corrupt_warnings, (
+        "duplicate-hit proceed path under a corrupt past must carry the "
+        f"WORKFLOW_LEDGER_CORRUPT: warning — warnings={res['warnings']!r}")
+    assert f"line {lineno}" in corrupt_warnings[0]
+
+    # a hit writes NOTHING (append-only; §5)
+    assert _snapshot(root) == snap

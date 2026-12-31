@@ -740,3 +740,110 @@ def test_size_bound_is_utf8_byte_length_not_char_count():
         validate_payload("run_dispatched", payload)
     assert ei.value.code == VALIDATION_CODE
     assert "skill" in ei.value.message
+
+
+# ============================================================================
+# T24/F6 — run_dispatched.model is str | null (r088 A5 batch)
+# ============================================================================
+
+def test_model_is_str_or_null_t24_f6():
+    """T24/F6: ``run_dispatched.model`` is str OR null.
+
+    The live ledger-skill contract (v4, applied) pins ``str | null`` and
+    004's own ledger carries model:null on 77/77 run_dispatched lines —
+    the pre-fix str-only check (``_require_str``) refused 100% of live
+    orchestrator dispatches: the first mechanical dispatch after tool
+    launch would have been a hard WORKFLOW_VALIDATION_ERROR. ``null`` = a
+    run dispatched without a pinned model; the str branch keeps its type
+    check + 2 KB size bound (the wrong-typed matrix's model=123 leg and
+    the required-key matrix's model-missing leg pin both — unchanged).
+    """
+    payload = _valid("run_dispatched")
+    payload["model"] = None
+    validate_payload("run_dispatched", payload)      # null is legal — no raise
+
+    # the str branch is untouched: empty str stays legal (model carries no
+    # non_empty constraint — _require_str's default semantics unchanged)
+    payload = _valid("run_dispatched")
+    payload["model"] = ""
+    validate_payload("run_dispatched", payload)
+
+
+def test_model_non_str_non_null_still_refused_t24_f6():
+    """T24/F6 complement: a non-str NON-null model value is still refused,
+    naming the field — the relaxation is null-only, nothing else moves.
+    """
+    payload = _valid("run_dispatched")
+    payload["model"] = 123
+    with pytest.raises(ServiceError) as ei:
+        validate_payload("run_dispatched", payload)
+    assert ei.value.code == VALIDATION_CODE
+    assert "model" in ei.value.message
+
+
+# ============================================================================
+# T24/F3 — list-element size bounds (r088 A5 batch)
+# ============================================================================
+
+def test_recovery_scan_findings_elements_bounded_t24_f3():
+    """T24/F3: every ``recovery_scan.findings`` element is subject to the
+    META_MAX_BYTES (2 KB) per-element bound — pre-fix the caller-controlled
+    list fields were the ONLY unbounded write surface (FR-012's per-field
+    bound never reached list elements): a 10×100 KB findings list booked a
+    1 MB line into the ledger. Refusal names the offending element index
+    (content is NOT echoed — the message itself stays bounded).
+    """
+    big = "x" * (META_MAX_BYTES + 1)
+    payload = _valid("recovery_scan")
+    payload["findings"] = ["ok", big]
+    with pytest.raises(ServiceError) as ei:
+        validate_payload("recovery_scan", payload)
+    assert ei.value.code == VALIDATION_CODE
+    assert "findings[1]" in ei.value.message        # names the element
+
+    # boundary: exactly META_MAX_BYTES is accepted (the `>` rule — the
+    # SAME _enforce_size semantics as every free-text field)
+    payload = _valid("recovery_scan")
+    payload["findings"] = ["x" * META_MAX_BYTES]
+    validate_payload("recovery_scan", payload)
+
+    # normal small lists fully accepted (no regression)
+    validate_payload("recovery_scan", {"findings": ["f1", "f2", "f3"]})
+
+
+def test_blocked_by_elements_bounded_t24_f3():
+    """T24/F3: every ``run_dispatched.blocked_by`` element ≤ 2 KB (same
+    _enforce_size rule; refusal names the element index).
+    """
+    big = "x" * (META_MAX_BYTES + 1)
+    payload = _valid("run_dispatched")
+    payload["blocked_by"] = ["T1", big]
+    with pytest.raises(ServiceError) as ei:
+        validate_payload("run_dispatched", payload)
+    assert ei.value.code == VALIDATION_CODE
+    assert "blocked_by[1]" in ei.value.message
+
+    payload = _valid("run_dispatched")
+    payload["blocked_by"] = ["x" * META_MAX_BYTES]
+    validate_payload("run_dispatched", payload)     # boundary accepted
+
+    payload = _valid("run_dispatched")
+    payload["blocked_by"] = ["T1", "T2", "T3"]
+    validate_payload("run_dispatched", payload)     # small list — no regression
+
+
+def test_anchor_artifacts_elements_bounded_t24_f3():
+    """T24/F3: every ``run_dispatched.anchor.artifacts`` element ≤ 2 KB
+    (same _enforce_size rule; refusal names the element index).
+    """
+    big = "x" * (META_MAX_BYTES + 1)
+    payload = _valid("run_dispatched")
+    payload["anchor"]["artifacts"] = ["specs/ok.md", big]
+    with pytest.raises(ServiceError) as ei:
+        validate_payload("run_dispatched", payload)
+    assert ei.value.code == VALIDATION_CODE
+    assert "anchor.artifacts[1]" in ei.value.message
+
+    payload = _valid("run_dispatched")
+    payload["anchor"]["artifacts"] = ["x" * META_MAX_BYTES]
+    validate_payload("run_dispatched", payload)     # boundary accepted

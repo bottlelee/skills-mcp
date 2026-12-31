@@ -44,6 +44,8 @@ __all__ = [
     "EVENT_ID_RE", "RUN_ID_RE", "next_event_id", "next_run_id",
     # discipline + validation helpers (data-model §1.1/§3)
     "validate_round", "validate_payload",
+    # refusal-message echo hygiene (T24/F3)
+    "ECHO_MAX_CHARS", "echo_repr",
 ]
 
 
@@ -273,6 +275,26 @@ def _enforce_size(name: str, value: str) -> None:
                 f"(META_MAX_BYTES, FR-012)")
 
 
+#: Refusal-message echo bound (T24/F3 adjudication): caller-controlled
+#: values echoed back into refusal messages are truncated to this many
+#: chars — a refusal message must not become an amplification surface for
+#: caller-controlled sizes.
+ECHO_MAX_CHARS = 200
+
+
+def echo_repr(value) -> str:
+    """``repr(value)`` truncated to :data:`ECHO_MAX_CHARS` chars, with an
+    EXPLICIT truncation marker when cut (T24/F3 — never a silent echo).
+    Used where a refusal message echoes a caller-controlled value (the
+    dep-gate's unmet task names, ledger.py)."""
+    r = repr(value)
+    if len(r) <= ECHO_MAX_CHARS:
+        return r
+    return (r[:ECHO_MAX_CHARS]
+            + f"…[echo truncated at {ECHO_MAX_CHARS} chars "
+              f"(full value {len(r)} chars)]")
+
+
 _ANCHOR_KEYS = ("artifacts", "summary")
 _TOKEN_FIELDS = ("input", "output", "reasoning", "cache_read")
 _INTEGRATE_KEYS = ("branch", "integrated")
@@ -297,6 +319,11 @@ def _validate_anchor(payload: dict) -> None:
     if not isinstance(artifacts, list) or not all(
             isinstance(a, str) for a in artifacts):
         _refuse(f"anchor.artifacts must be a list[str], got {artifacts!r}")
+    # T24/F3: per-ELEMENT META_MAX_BYTES bound (same _enforce_size rule as
+    # every free-text field; refusal names the element index, content not
+    # echoed).
+    for i, a in enumerate(artifacts):
+        _enforce_size(f"anchor.artifacts[{i}]", a)
     summary = anchor["summary"]
     if not isinstance(summary, str):
         _refuse(f"anchor.summary must be a string, got {summary!r}")
@@ -369,12 +396,29 @@ def _v_run_dispatched(payload: dict) -> None:
                   _require_str(payload, "constitution_hash", non_empty=True))
     _enforce_size("skill_version", _require_str(payload, "skill_version"))
     _enforce_size("agent", _require_str(payload, "agent"))
-    _enforce_size("model", _require_str(payload, "model"))
+    # model: str OR null (T24/F6 — the live ledger-skill contract (v4,
+    # applied) pins ``str | null`` and 004's own ledger carries model:null
+    # on 77/77 run_dispatched lines; the pre-fix str-only check refused
+    # 100% of live orchestrator dispatches). null = a run dispatched
+    # without a pinned model; a non-str non-null value is still refused;
+    # the key stays REQUIRED (missing ⇒ refused by the required-key check).
+    model = payload["model"]
+    if model is not None:
+        if not isinstance(model, str):
+            _refuse(f"model must be a string or null, got {model!r}")
+        _enforce_size("model", model)
     if "blocked_by" in payload:
         blocked_by = payload["blocked_by"]
         if not isinstance(blocked_by, list) or not all(
                 isinstance(b, str) for b in blocked_by):
             _refuse(f"blocked_by must be a list[str], got {blocked_by!r}")
+        # T24/F3: per-ELEMENT META_MAX_BYTES bound — caller-controlled list
+        # fields were the only unbounded write surface (FR-012's per-field
+        # bound never reached list elements; a 10×100 KB findings list
+        # booked a 1 MB line). Same _enforce_size rule; the refusal names
+        # the element index and does NOT echo its content.
+        for i, b in enumerate(blocked_by):
+            _enforce_size(f"blocked_by[{i}]", b)
 
 
 def _v_session_bound(payload: dict) -> None:
@@ -437,6 +481,11 @@ def _v_recovery_scan(payload: dict) -> None:
     if not isinstance(findings, list) or not all(
             isinstance(f, str) for f in findings):
         _refuse(f"findings must be a list[str], got {findings!r}")
+    # T24/F3: per-ELEMENT META_MAX_BYTES bound (same _enforce_size rule as
+    # every free-text field; refusal names the element index, content not
+    # echoed — pre-fix a 10×100 KB findings list booked a 1 MB line).
+    for i, f in enumerate(findings):
+        _enforce_size(f"findings[{i}]", f)
 
 
 def _v_ledger_migrated(payload: dict) -> None:

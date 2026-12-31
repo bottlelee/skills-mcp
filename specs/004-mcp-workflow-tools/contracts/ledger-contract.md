@@ -33,7 +33,7 @@ Required keys, types, and bounds per data-model.md §1.1 (authoritative table). 
 4. `metrics_backfilled` registration does NOT require a prior `session_bound` (degraded path — edge case).
 5. `commit_landed`: at least one of `sha` / `anchor` required (non-empty str); `integrate` optional object (`branch` str + `integrated` bool when present).
 6. `blocked_by` (run_dispatched): optional list[str]. Every listed task_id must have a run whose folded status is `verified` at registration time (FR-006); a task with no runs at all is NOT verified.
-7. All free-text string fields bounded at `META_MAX_BYTES` = 2 KB (utf-8 length) — oversized ⇒ `WORKFLOW_VALIDATION_ERROR` naming the field (FR-012).
+7. All free-text string fields bounded at `META_MAX_BYTES` = 2 KB (utf-8 length) — oversized ⇒ `WORKFLOW_VALIDATION_ERROR` naming the field (FR-012). List-element bound (T24/F3): every element of the caller-controlled `list[str]` fields (`recovery_scan.findings`, `run_dispatched.blocked_by`, `run_dispatched.anchor.artifacts`) is subject to the same 2 KB-per-element bound (same rule; the refusal names the element index, content not echoed), and refusal messages echo caller-controlled values truncated (≤200 chars, explicit marker).
 
 ## 4. ID allocation (FR-003 / FR-010)
 
@@ -71,6 +71,8 @@ Clarification (R2-F1 — dispatch-side residue): on the `run_dispatched` path th
 | Corrupt past, identity-level ops (FR-020/A12/N2) | (warning, not error) | idempotency lookup / id derivation / run-existence / file-existence proceed over well-formed lines; success response carries a warning entry starting `WORKFLOW_LEDGER_CORRUPT:` naming the line |
 
 N2 classification table (authoritative): data-model.md §6. Fold/query capability fails closed on ANY corrupt line unconditionally (separate contract section below).
+
+Clarification (T24/F2 — recovery_scan run-existence exemption): `recovery_scan` is EXEMPT from the run-existence row — its job is to record findings about runs whose records are incomplete or MISSING, so a scan referencing an unknown run_id is legitimate (the run-existence check would break recovery semantics). Documented expected consequence: the fold shows such a run as a ghost entry (status `pending`, every identity field null) — honest visibility of a run that was only ever scanned, never dispatched; not a fold defect.
 
 ## 7. Serialization boundary (FR-003/FR-004/FR-008, A15)
 

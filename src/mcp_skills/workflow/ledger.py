@@ -96,6 +96,7 @@ flock helper below is the honest price of workflow-package independence.
 """
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
@@ -116,12 +117,14 @@ from .contract import (
     TERMINAL_STATES,
     WARNING_DUPLICATE_DIVERGENT,
     WARNING_LEDGER_CORRUPT,
+    echo_repr,
     next_event_id,
     next_run_id,
     validate_payload,
     validate_round,
 )
 from .paths import (
+    WorkflowPathError,
     WorkflowRootEscapeError,
     canonicalize_root,
     resolve_feature_path,
@@ -247,12 +250,18 @@ def _classify_line(seg: bytes, lineno: int, offset: int):
 
     # Class 3 — envelope CONTRACT FORMAT (§6; contract.py's regexes + the
     # 14-value STAGES set are reused verbatim — zero duplication).
-    if not EVENT_ID_RE.match(obj["event_id"]):
+    # T24/F1: FULLMATCH, not match — Python's ``$`` matches before a
+    # trailing newline, so ``.match()`` accepted "e0001\n"-style ids while
+    # fold.py's fullmatch refused the SAME line (silent registration-side
+    # well-formedness + silent id reallocation collision). Both sides now
+    # share ONE fullmatch discipline (contract.py's _highest_well_formed
+    # and fold.py's _scan_line already used fullmatch).
+    if not EVENT_ID_RE.fullmatch(obj["event_id"]):
         return None, CorruptLine(
             lineno, offset,
             f"envelope contract-format violation: event_id "
             f"{obj['event_id']!r} violates ^e\\d{{4}}$", excerpt)
-    if not RUN_ID_RE.match(obj["run_id"]):
+    if not RUN_ID_RE.fullmatch(obj["run_id"]):
         return None, CorruptLine(
             lineno, offset,
             f"envelope contract-format violation: run_id {obj['run_id']!r} "
@@ -346,12 +355,16 @@ def _enforce_dep_gate(records: list[dict], blocked_by: list) -> None:
                       and info["status"] == "verified"}
     unmet = [t for t in blocked_by if t not in verified_tasks]
     if unmet:
+        # T24/F3: echoed task names are TRUNCATED (≤ ECHO_MAX_CHARS each,
+        # explicit marker) — the refusal message must not become an
+        # amplification surface for caller-controlled sizes (pre-fix the
+        # names echoed VERBATIM).
         raise ServiceError(
             CODE_DEP_UNMET,
             f"blocked_by task(s) without a verified run "
-            f"({', '.join(map(repr, unmet))}): every blocked_by task MUST have "
-            f"a verified run (FR-006); a task with no runs at all is NOT "
-            f"verified (data-model §3). Repair: complete (or "
+            f"({', '.join(map(echo_repr, unmet))}): every blocked_by task "
+            f"MUST have a verified run (FR-006); a task with no runs at all "
+            f"is NOT verified (data-model §3). Repair: complete (or "
             f"orchestrator-waive) the blocking task(s) first.")
 
 
@@ -517,6 +530,65 @@ def _atomic_append(ledger_path: Path, existing: bytes, line: str) -> None:
 
 
 # ============================================================================
+# T24/F7 addendum (r090) — ENAMETOOLONG typing at the boundary syscalls
+# ============================================================================
+# ``resolve_feature_path`` (paths.py) passes an over-long feature name
+# through untouched: non-strict resolve stats NOTHING (missing trailing
+# components — measured 3.11/3.12/3.14), so r088's resolve-boundary F7
+# mapping never fires for this input class. The FIRST syscalls that
+# actually surface ENAMETOOLONG are INSIDE the boundary — the §7 step-0
+# stat and the append-time mkdir. Same caller-input class as the F7
+# finding ⇒ typed (:class:`WorkflowPathError` → the boundary's single
+# WORKFLOW_VALIDATION_ERROR mapping in ``register``); EVERY OTHER errno
+# re-raises VERBATIM — EACCES/ENOSPC/EROFS/ENOTDIR-class failures are
+# ENVIRONMENT failures, not caller input, and masking them would be wrong
+# (raw → the wiring layer's FR-021 blanket branch is their correct path).
+
+def _stat_typed(ledger_path: Path, feature) -> bool:
+    """``ledger_path.exists()`` — the §7 step-0 stat, ENAMETOOLONG leg
+    typed (T24/F7 addendum r090).
+
+    ≤3.12 raise ``OSError(ENAMETOOLONG)`` for an over-long feature name —
+    and ONLY when the ancestor chain exists (a missing ancestor
+    short-circuits stat to ENOENT → ``False`` on every runtime; measured
+    r090); 3.14+ return ``False`` instead (measured r090 — the typed
+    NOT_FOUND path, nothing to wrap). Other errnos re-raise verbatim
+    (environment failures — never masked as caller input)."""
+    try:
+        return ledger_path.exists()
+    except OSError as exc:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise
+        raise WorkflowPathError(
+            f"feature path {feature!r} cannot be stat'd: "
+            f"{type(exc).__name__}: {exc} "
+            f"(WORKFLOW_VALIDATION_ERROR)"
+        ) from exc
+
+
+def _mkdir_typed(feature_dir: Path, feature) -> None:
+    """``feature_dir.mkdir(parents=True, exist_ok=True)`` — the append-time
+    directory creation, ENAMETOOLONG leg typed (T24/F7 addendum r090).
+
+    The over-long feature's FIRST surfacing syscall on EVERY runtime
+    (measured 3.12.16 + 3.14.10: resolve passed it through). Other errnos
+    re-raise verbatim (environment failures — never masked as caller
+    input). The over-long LEAF is never created; the only possible
+    residue is the (empty) root itself when a missing ancestor takes the
+    parents-recursion before the leaf fails (measured r090)."""
+    try:
+        feature_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise
+        raise WorkflowPathError(
+            f"feature path {feature!r} cannot be created: "
+            f"{type(exc).__name__}: {exc} "
+            f"(WORKFLOW_VALIDATION_ERROR)"
+        ) from exc
+
+
+# ============================================================================
 # LedgerIO — the boundary itself
 # ============================================================================
 
@@ -562,31 +634,52 @@ class LedgerIO:
         registration-facts dict (class docstring); raises ServiceError on
         every refusal."""
         # ---- (0) PRE-LOCK pure sequence — creates NOTHING on any path ----
+        # T24/F7 addendum (r090): the WHOLE sequence (resolve → validate →
+        # §7 step-0 stat) plus the boundary entry (mkdir) run under ONE
+        # mapping block — every OS-level path-failure surface raises
+        # ``WorkflowPathError`` and is mapped HERE once (no duplicated
+        # mappings; service.py's fold path reuses the same discipline).
+        # Non-ENAMETOOLONG OSErrors re-raise VERBATIM from the typed
+        # helpers below — environment failures are not caller input.
         try:
             feature_dir = resolve_feature_path(self.root, feature)
+
+            self._validate_params(run_id, stage, type, payload)
+
+            ledger_path = feature_dir / LEDGER_NAME
+            if type != "run_dispatched" and not _stat_typed(ledger_path,
+                                                            feature):
+                raise ServiceError(
+                    CODE_NOT_FOUND,
+                    f"ledger for feature {feature!r} ({ledger_path}) does not "
+                    f"exist — only run_dispatched creates a ledger (FR-011; "
+                    f"ledger-contract §7 step 0 / T17: decided by a PRE-LOCK stat, "
+                    f"ZERO creation — no directory, no lock file). Repair: register "
+                    f"a run_dispatched for this feature first.")
+
+            # ---- (1–6) ONE blocking flock over the whole critical section ----
+            # Feature-directory creation belongs HERE — at append time, inside
+            # the boundary, never at resolution (data-model §8 L160; FR-011:
+            # only run_dispatched ever reaches a fresh directory). T24/F7
+            # addendum (r090): the mkdir is the over-long feature's FIRST
+            # surfacing syscall (resolve passes it untouched — measured
+            # 3.11/3.12/3.14) — typed via _mkdir_typed, never raw.
+            _mkdir_typed(feature_dir, feature)
+
+            with _feature_lock(feature_dir):
+                return self._register_locked(ledger_path, feature, run_id,
+                                             stage, type, payload)
         except WorkflowRootEscapeError as exc:
             raise ServiceError(CODE_ROOT_ESCAPE, str(exc)) from exc
-
-        self._validate_params(run_id, stage, type, payload)
-
-        ledger_path = feature_dir / LEDGER_NAME
-        if type != "run_dispatched" and not ledger_path.exists():
-            raise ServiceError(
-                CODE_NOT_FOUND,
-                f"ledger for feature {feature!r} ({ledger_path}) does not "
-                f"exist — only run_dispatched creates a ledger (FR-011; "
-                f"ledger-contract §7 step 0 / T17: decided by a PRE-LOCK stat, "
-                f"ZERO creation — no directory, no lock file). Repair: register "
-                f"a run_dispatched for this feature first.")
-
-        # ---- (1–6) ONE blocking flock over the whole critical section ----
-        # Feature-directory creation belongs HERE — at append time, inside
-        # the boundary, never at resolution (data-model §8 L160; FR-011:
-        # only run_dispatched ever reaches a fresh directory).
-        feature_dir.mkdir(parents=True, exist_ok=True)
-        with _feature_lock(feature_dir):
-            return self._register_locked(ledger_path, feature, run_id, stage,
-                                         type, payload)
+        except WorkflowPathError as exc:
+            # T24/F7/F8 — OS-level resolution failures (null byte / symlink
+            # loop / ENAMETOOLONG) + degenerate features ("" / "." /
+            # root-equivalent) are TYPED refusals (WORKFLOW_VALIDATION_
+            # ERROR), never raw exceptions and never root writes.
+            # Addendum (r090): the ENAMETOOLONG leg also surfaces INSIDE
+            # the boundary (≤3.12 stat / all-runtimes mkdir) — same
+            # caller-input class, same single mapping.
+            raise ServiceError(CODE_VALIDATION_ERROR, str(exc)) from exc
 
     # -- the critical section (caller holds the flock) ------------------------
 
@@ -738,7 +831,13 @@ class LedgerIO:
                     f"run_id is required for {type!r} — omitted run_id is "
                     f"legal ONLY for run_dispatched (auto-allocation, "
                     f"ledger-contract §1/§4; FR-010)")
-        elif not isinstance(run_id, str) or not RUN_ID_RE.match(run_id):
+        elif not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+            # T24/F1 third anchor (same defect class, caller-input side):
+            # ``.match()`` here would accept a trailing-newline run_id
+            # ("r001\n") and STORE it — where the (fullmatch) corrupt scan
+            # then refuses the same line: the tool would self-seed a
+            # corrupt ledger. The wire boundary and both scans share ONE
+            # fullmatch discipline.
             raise ServiceError(
                 CODE_VALIDATION_ERROR,
                 f"run_id {run_id!r} violates ^r\\d{{3}}$ (ledger-contract §2; "

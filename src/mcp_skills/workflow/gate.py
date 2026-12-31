@@ -168,7 +168,13 @@ def _discover_blocks(text: str):
                 j += 1
             if closed:
                 blocks.append(("\n".join(body), j))
+                # T24/F4: resume scanning AT the line after the closing
+                # fence — ``continue`` skips the loop-tail increment, which
+                # would otherwise skip exactly that line (an adjacent block
+                # opening on it was never discovered: misclassified
+                # NON_TERMINAL_BLOCK instead of MULTIPLE_BLOCKS).
                 i = j + 1
+                continue
             else:
                 break  # unterminated fence — no complete block exists
         i += 1
