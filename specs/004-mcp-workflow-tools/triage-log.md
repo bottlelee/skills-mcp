@@ -272,3 +272,10 @@
 - **scope**：tokens 仍記錄於台賬 metrics_backfilled（audit 數據；fold／metrics schema 不變——004 已交付 server 契約不受影響）。取消的是預算框架、非 metrics 記錄。heartbeat-governor skill（cron 預算暫停）為另一事項、不在本裁決範圍。
 - **codification**：hyperdrive 規則 16 → 取消注記（P-H `prop-20261231-131916-bf6aad6bfad4`、v20→v21；內容 20476 B——刪除縮小 body 回落 20480 上限內、餘量僅 4 B，P2-09 拆分議題仍 open）＋summary 自動分析「預算消耗核對」移除（P-S `prop-20261231-131916-37b9ba7d415c`、v7→v8）——両案用戶同意已 apply（2026-12-31）：hyperdrive v21＋summary v8、mirror 同步入庫。
 - **歷史存檔**：004 累計 burn 5,418,022（覆蓋 59/86）存檔於 retrospective.md §②；原提議值 run 40k／stage 150k／feature 600k 作廢。
+
+
+## T28 — Ledger 格式修復：74 條 class-3 committed 行正規化（A12/N2、orchestrator、2026-12-31）
+
+- **finding**：events.jsonl lines 153–390（r031–r082 會話綁定腳本、37 對 session_bound／state_transition）使用五位 event_id（e00153–e00390）——違 `^e\d{4}$`（contract.py L126；data-model §6 class-3 corrupt、T22 裁決）。根因：manual append 腳本計數器格式錯（`e{eid:05d}`）、繞過 server 驗證——與 T25 同族（manual 路徑無驗證）。**實證**：`fold_ledger` 對真實台賬 fail-closed（ServiceError、line 153 起）——feature 自身 `workflow_query_metrics` 自 r082 起全失效（交付的 server 契約行為正確、是台賬 corrupt）。
+- **adjudication**：依 A12/N2（fold 錯誤路徑自身指定「repair is a manual/orchestrator decision」；HYPERDRIVE ON 自動採納建議項）——正規化 74 id（e00XYZ→e0XYZ）。依據：零撞號（4 位對應 id 不存在於台賬、實測確認）、零語義變更（440 事件全保留、順序不変、payload 不引用 event_id）、修復路徑為契約指定。全維度審計（event_id／run_id／type／stage）——唯一違規類、無其他項。
+- **record**：e0437（recovery_scan）＋修復 commit；e0440 補記 4135d98 commit_landed。**guardrail 延伸候選**：append 後驗證須含 event_id 格式檢查（現僅 parse＋唯一性＋stage／type 枚舉）——ledger skill 下一次提案同批處理；根因教訓＝驗證紀律須覆蓋「manual append 路徑繞過 server 驗證」的全部 envelope 維度。
