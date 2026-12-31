@@ -560,6 +560,7 @@ pending ──同 skill 被 apply / hash 不符──▶ invalidated
 | `MCP_SKILLS_HTTP_PORT` | `9527` | HTTP 模式監聽端口（可定義） |
 | `MCP_SKILLS_HTTP_HOST` | 未設置（= loopback-only 默認） | HTTP 綁定地址：未設置 ⇒ 僅綁 `127.0.0.1` + `::1`；設置為單一有效位址（任一家族）⇒ 僅綁該地址（操作員明確決策，§4.6 治理限制全部適用）；無效值 ⇒ 啟動失敗報錯（no silent fallback）。先前曾對外暴露的部署（含容器端口映射 / `make run`）升級後須顯式設置此項——§4.6 升級須知 |
 | `MCP_SKILLS_HTTP_TOKEN` | 未設置（不認證） | 設置後 `/sse` 與 `/mcp` 要求 Bearer token |
+| `MCP_SKILLS_WORKFLOW_ROOT` | 未設置（= server 進程於配置加載時的工作目錄） | workflow 台賬（feature ledger）的包含邊界（containment root）：每條 ledger 路徑必須解析於其內（FR-009；逃逸 ⇒ `WORKFLOW_ROOT_ESCAPE`，零寫入）。配置加載時一次性 canonicalize（解析 symlinks）並 freeze 於 `Config.workflow_root`——進程運行中的 cwd 變化不移動邊界。與存儲後端無關：local / sqlite 行為一致 |
 
 Retention knobs default to unlimited (`0`) and are knob-controlled. Positive-retention deviation declaration (contracts/error-and-config-contracts.md §4 item 2 / proposal-lifecycle-contracts.md §5 — ships with this knob documentation): setting a positive retention value knowingly deviates from Constitution Principle II's permanent-retention guarantee and constitutes an explicit operator decision; the constitution text itself is not amended, defaults align code to it, and positive values retain the established age-cutoff GC semantics unchanged. C-0 citation rule (contracts/proposal-lifecycle-contracts.md §5, quoted verbatim): "the early return gates retention-based pruning only; the FR-009 expired-marking duty (§2/§6) applies regardless of retention knobs".
 
