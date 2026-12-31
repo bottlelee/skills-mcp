@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 22
+version: 23
 created: '2026-12-23T10:31:14.488138+00:00'
-updated: '2026-12-31T14:40:28.742063+00:00'
+updated: '2026-12-31T17:36:59.131824+00:00'
 name: speckit-hyperdrive
 description: Spec Kit 全工作流編排器——串聯 specify→plan→tasks→implement，每階段產物交由 speckit-boxer 對抗驗證、speckit-triage 裁決回退；所有執行 dispatch 給 subagent 並按需注入 constitution.md，全程記錄 runs/open-questions 台賬供覆盤。觸發：用戶調用 speckit-hyperdrive，或輸入含魔法詞 HYPERDRIVE / HYPERDRIVE ON（進全自動模式）；HYPERDRIVE OFF 退出自動模式。
 tags:
@@ -18,6 +18,7 @@ depends_on:
 - speckit-hyperdrive-ledger
 - speckit-parallel-exec
 ---
+
 
 
 
@@ -61,6 +62,8 @@ depends_on:
 15. **Retry Policy**：per-task 重試上限——同一 task_id 最多 3 次 attempt；第 3 次仍未 verified → 不自動重派，帶 findings 送 `speckit-triage`（category 由 triage 判定，通常 impl-defect），triage 也裁決不了 → 按三振流程請示用戶。階段級停止條件——同一階段連續兩次 gate=FAIL（round ≥ 2）後，下一次 FAIL 必須經 triage 顯式裁決（rework:<stage> 或 halt），不得直接重跑該階段 subagent；同一階段連續兩次 gate-malformed → 視為系統性缺陷（疑 boxer 版本或輸出契約不一致），halt 請示用戶。錯誤指紋——沿用 triage 指紋（stage＋Target 正規化＋根因關鍵詞），同指紋重派累計計數、第三次即三振（規則 12 既有條款，此處交叉引用）；triage 裁決報告的 findings[].category 用於台賬交叉統計與後續覆盤。
 16. **Token Budget**：已取消（用戶裁決 2026-12-31、T26）——無預算值、無超預算 halt、無累計消耗呈報；tokens 僅作為 audit 數據記錄於台賬 metrics_backfilled（fold／metrics 格式不變）。歷史數字存檔於 004 retrospective。
 17. **Agent 能力路由**：dispatch 時按任務性質選擇適合的 agent 與模型，並在 run_dispatched payload 記 `agent`／`model`（schema 見 ledger skill；覆盤據此做配置級成本品質分析）。路由原則——探索、檢索、文檔查閱、CI 執行 → 唯讀探索型 agent；對抗驗證與攻擊面審查 → red-team 型 agent（如 speckit-boxer dispatch）；快速原型、樣板、日常小改 → 快速產出型 agent；依賴更新、清理、CI 穩定化 → 維護型 agent；多步驟複雜調查 → general 型；無適合專長 → 默認 coding agent。模型選擇對齊複雜度：常規機械任務用默認模型，設計、裁決、終驗用高推理模型；環境無對應 agent 時降級為默認 agent 並在 anchor 註明。路由調整建議一經覆盤產出（summary 配置對比），按規則 13 落點。
+
+18. **驗證 dispatch 資訊屏障（盲測）**：dispatch 驗證類 subagent（speckit-boxer 階段驗證／終驗、批次 verifier、驗收條件調整審查審核）時，dispatch prompt 只傳——待驗產物路徑、對應階段參照物鏈（用戶原始訴求／spec.md／plan.md／tasks.md）、必要的 constitution 摘錄、輸出契約（gate-json）與工作目錄；明確排除並聲明不得查閱——生產者自報內容、events.jsonl／triage-log.md／open-questions.jsonl 的過程史、生產者身份與 run 史（agent／model／session／attempt 輪次）、以及 orchestrator 自身的預期或裁量傾向。驗證結論只能由產物＋參照物獨立得出；參照物不足即 finding，不借過程物料補全。本條不約束 triage（裁決者需過程史做指紋統計與三振計數）與 metrics 回填 subagent（按 opencode-session-metrics 契約只按 session_id 唯讀查詢）。
 
 ## 台賬格式
 
