@@ -62,7 +62,7 @@
 | P2-06 | Context 壓縮策略 | 🟡 部分——「常見陷阱」已有 hyperdrive-state.md＋台賬接手機制 | 標準化為結構化狀態摘要模板，恢復後核對未解決問題清單 | 恢復後不遺失未解決問題 |
 | P2-07 | Git Commit Metadata | 🔴 新 | Commit message 加入 Run ID、Task ID、Stage | Commit 可對應執行記錄 |
 | P2-08 | Precheck 結構化 | 🟡 部分——precheck 已輸出逐項 ✅/⚠️/❌ 清單，機械可讀但非 JSON | 將環境檢查輸出轉成 JSON | 所有檢查結果可機械判讀 |
-| P2-09 | Skill 正文容量管理 | 🔴 新（2026-12-30 實測觸限）——hyperdrive 正文 20280/20480 bytes（99%），任何實質性新條款都會撞服务器 body 上限（propose 直接 validated=False） | 二選一：拆分（把「台賬格式＋附件腳本」拆成獨立 skill、以 depends_on 串接）或持續壓縮；並規定每次 propose 前檢查 body 位元組數 | 不再出現因 body 超限被拒的提案；hyperdrive 至少保留一輪實質性新增的餘量 |
+| P2-09 | Skill 正文容量管理 | 🔴 新（2026-12-30 實測觸限）——hyperdrive 正文 20280/20480 bytes（99%），任何實質性新條款都會撞服务器 body 上限（propose 直接 validated=False）｜✅ 拆分已落地（2026-12-31：規則 14 恢復／lazy 遷移機制→ledger v5 §恢復與 lazy 遷移、政策留 hyperdrive v22；提案口徑餘量 466 B） | 二選一：拆分（把「台賬格式＋附件腳本」拆成獨立 skill、以 depends_on 串接）或持續壓縮；並規定每次 propose 前檢查 body 位元組數 | 不再出現因 body 超限被拒的提案；hyperdrive 至少保留一輪實質性新增的餘量 |
 
 ---
 
@@ -157,7 +157,7 @@ Phase 5：進階能力
 | 2026-12-31 | 默認並行 3＋P1-01／P1-02＋P3-01～05／07／08 | **新建 speckit-parallel-exec v1**（依賴閘 blocked_by、衝突檢查、worktree 生命週期、integrator 整合、merge 衝突路由、串行降級）；hyperdrive v19→v20（**默認 N=3**、規則 2 指向 parallel-exec、規則 11 worktree 豁免、規則 13 落點後回歸＝P3-05、新規則 17 Agent 能力路由＋agent/model 入賬＝P3-03）；ledger v2→v3（run_dispatched＋agent/model/blocked_by?、commit_landed＋integrate?）；boxer v4→v5（mutation probe＝P3-01、property-based probe＝P3-02，均於一次性副本執行守唯讀紀律）；summary v6→v7（配置成本×品質分析＝P3-04、審計附錄：全 run 清單＝P3-07＋mermaid workflow 圖＝P3-08） |
 | 2026-12-31 | **P3-06 閉環——backlog 31/31**＋T26 token budget 取消 | 004-mcp-workflow-tools 完整 Spec Kit 週期交付：implement 31/31、T031 DELIVERED（make test 容器 gate GREEN 1230/0/0＋quickstart 七段 122/122、f66e737）；boxer-accept ACCEPT（r086，F1–F9 recorded non-blocking/T24）；retrospective（r087，f567dd0）。Post-feature 兩階段（用戶同意已 apply）：ledger v3→v4（stage 枚舉 14 值／rename 驗證 `.data.title`／model `str | null`／append 後驗證紀律／workflow 三工具節）＋boxer v5→v6（severity 四值統一）。T26：token budget 完全取消——hyperdrive 規則 16 取消注記（v20→v21）＋summary 預算條款移除（v7→v8）——用戶同意已 apply |
 
-**全部 31 項完成**（P0×6、P1×8、P2×9、P3×8）——P3-06（MCP 工作流程整合）經獨立 Spec Kit feature 004-mcp-workflow-tools 閉環：specify→plan→tasks→implement 完整週期＋`make test` 容器門檻（Principle I），三工具上線（`workflow_record_event`／`workflow_parse_gate`／`workflow_query_metrics`；boxer-accept ACCEPT、retrospective r087）。注意：hyperdrive 正文實測 20896 B（resource 口徑）已達 20480 B 上限——規則 16 取消（T26 裁決）後縮至 20476 B（餘量 4 B、P2-09 拆分議題仍 open）；後續實質性條款一律由 ledger／boxer／parallel-exec／新技能承接，hyperdrive 只做指針與裁量。**Token budget** 經用戶裁決取消（2026-12-31、T26）——P2-01 之落地（hyperdrive v19 規則 16）因裁決失效，歷史記錄保留。
+**全部 31 項完成**（P0×6、P1×8、P2×9、P3×8）——P3-06（MCP 工作流程整合）經獨立 Spec Kit feature 004-mcp-workflow-tools 閉環：specify→plan→tasks→implement 完整週期＋`make test` 容器門檻（Principle I），三工具上線（`workflow_record_event`／`workflow_parse_gate`／`workflow_query_metrics`；boxer-accept ACCEPT、retrospective r087）。注意：hyperdrive 正文實測 20896 B（resource 口徑）已達 20480 B 上限——規則 16 取消（T26 裁決）後縮至 20476 B（餘量 4 B）；P2-09 拆分（規則 14 機制→ledger v5 §恢復與 lazy 遷移、政策留 hyperdrive v22）後 20014 B（提案口徑、餘量 466 B）——拆分閉環；後續實質性條款一律由 ledger／boxer／parallel-exec／新技能承接，hyperdrive 只做指針與裁量。**Token budget** 經用戶裁決取消（2026-12-31、T26）——P2-01 之落地（hyperdrive v19 規則 16）因裁決失效，歷史記錄保留。
 **設計取捨記錄**：P0-02 採純 ES 單軌（用戶裁決：倉庫尚新，雙軌冗餘是可接受的損失）；歷史 feature 目錄零侵入（summary 雙讀兜底＋lazy 遷移，不強制搬遷）。
 
 ---

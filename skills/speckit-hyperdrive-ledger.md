@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 4
+version: 5
 created: '2026-12-30T16:46:28.148749+00:00'
-updated: '2026-12-31T12:47:05.795389+00:00'
+updated: '2026-12-31T14:40:28.650721+00:00'
 name: speckit-hyperdrive-ledger
 description: speckit-hyperdrive 的台賬格式契約與指標記錄機制——需要 append 或重放 events.jsonl／open-questions.jsonl、rename subagent 會話（會話命名）、批量 metrics 回填、重建 run 最終態（fold 重放）、或遇到舊 runs.jsonl 時載入。事件 payload schema、枚舉與協議在此；編排政策（何時記、如何路由、如何裁決）一律以 speckit-hyperdrive 為準。
 tags:
@@ -12,6 +12,7 @@ tags:
 depends_on:
 - opencode-session-metrics
 ---
+
 
 
 
@@ -99,9 +100,15 @@ dispatch 返回 sessionID 的同一時刻（與 append session_bound 並行）re
 
 工具不可用或被拒時回退手動 shell append——append 後驗證紀律仍適用。
 
+## 恢復與 lazy 遷移
+
+中斷恢復（新會話接手或進程重啟）後先按 fold 定義重放 `events.jsonl` 重建各 run 狀態、再判 run 形態：(a) 有後續事件、無終態（如僅 `session_bound`）→ metrics 缺失態；(b) `run_dispatched` 後再無任何事件→中斷態；(c) commit 存在但無 `commit_landed`→commit 記錄缺失。掃描結論記 `recovery_scan` 事件（payload.findings）；恢復只修正狀態，永不重執行已完成的副作用。(a)/(b) 的用戶裁決閘（續等或標 failed）見 speckit-hyperdrive 規則 14。
+
+**lazy 遷移合成規則**：續跑舊格式 feature（有 runs.jsonl、無 events.jsonl）——由舊行合成事件：每行→`run_dispatched`＋`pending→running`＋如有數據則 `metrics_backfilled`＋終態轉換（`ok`/`verified`→`verified`、`null`/`error`→`failed`）；殘留 running 的行不給終態、留待 recovery_scan 分流；寫一條 `ledger_migrated` 總事件（payload={source,rows}）；再將 `runs.jsonl` 改名 `runs.jsonl.pre-es.bak` 保留（不刪除）。
+
 ## 舊格式兼容
 
-舊 feature 目錄的 `runs.jsonl` / `runs.jsonl.pre-es.bak` 為只讀舊格式（每行一個 JSON，`status=ok` 等同 `verified`），orchestrator 不寫入；speckit-summary 雙讀（events.jsonl 重放優先、無則回退 runs.jsonl）。lazy 遷移的合成規則見 speckit-hyperdrive 規則 14。
+舊 feature 目錄的 `runs.jsonl` / `runs.jsonl.pre-es.bak` 為只讀舊格式（每行一個 JSON，`status=ok` 等同 `verified`），orchestrator 不寫入；speckit-summary 雙讀（events.jsonl 重放優先、無則回退 runs.jsonl）。lazy 遷移的合成規則見本 skill §恢復與 lazy 遷移。
 
 ## 禁止事項
 

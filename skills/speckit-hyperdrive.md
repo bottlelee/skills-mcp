@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 21
+version: 22
 created: '2026-12-23T10:31:14.488138+00:00'
-updated: '2026-12-31T13:19:16.512480+00:00'
+updated: '2026-12-31T14:40:28.742063+00:00'
 name: speckit-hyperdrive
 description: Spec Kit 全工作流編排器——串聯 specify→plan→tasks→implement，每階段產物交由 speckit-boxer 對抗驗證、speckit-triage 裁決回退；所有執行 dispatch 給 subagent 並按需注入 constitution.md，全程記錄 runs/open-questions 台賬供覆盤。觸發：用戶調用 speckit-hyperdrive，或輸入含魔法詞 HYPERDRIVE / HYPERDRIVE ON（進全自動模式）；HYPERDRIVE OFF 退出自動模式。
 tags:
@@ -18,6 +18,7 @@ depends_on:
 - speckit-hyperdrive-ledger
 - speckit-parallel-exec
 ---
+
 
 
 
@@ -56,7 +57,7 @@ depends_on:
 12. **完成判定契約**（不以自報為準）：任務是否完成，不得僅以 subagent 自報為準。三層——(a) 證據契約：宣稱完成前，報告必須附可復驗證據——所執行命令原文＋關鍵輸出行＋changed files 與行號錨點；RED-first 任務必附改動前的失敗證據，不接受只說 "all green"。(b) 機械核驗：orchestrator 逐任務獨立核對產物/錨點存在性（grep/md5 類機械操作不算親手產出），不合格即重派記 round+1（per-task attempt 上限 3，見規則 15）。(c) 批次級獨立復跑：implement 每批 commit 前 dispatch 一個 verifier subagent 實跑該批全部相關測試——**verifier 唯讀**：不得修改被驗證的產物、測試與台賬，只回報 findings；發現其改動 → 該批驗證作廢、重派並記一條 open-questions。綠了才把相關 task run 轉 `verified`（state_transition，trigger=batch-verifier）、才落規則 7 的 commit；紅了把相關 task run 轉 `failed`、不 commit，帶 findings 重派（新 run，round+1）。「自報完成但復驗失敗」按批次向 `speckit-triage` 登録指紋，同一模式第三次出現即三振出局請示用戶（不屬規則 3 豁免項）。
 
 13. **Prompt 改進落點紀律**：覆盤與 gate findings 產出的 `prompt_fix_candidate`、以及由它們派生的任何流程/prompt 改進，一律落到技能層——優先補充進本 skill 或相關技能（speckit-boxer / speckit-triage / speckit-precheck / speckit-summary 等）的條款，經 MCP `propose_skill_change` → 用戶同意 → `apply_skill_change` 兩階段寫入。**落點後回歸**：apply 完成後，若目標環境對該技能／倉庫有測試套件或驗收場景（本倉：`make test`；他倉：其 CI），執行一次——綠了才算落點完成；紅了即回滾該變更（restore 前一版本）並記 open-questions。**禁止修改 Spec Kit 官方文件**（`.opencode/commands/speckit-*.md`、`.specify/` 下的模板/腳本/memory）——這些由上游版本升級託管，本地改動會被升級覆蓋；orchestrator 對官方資產只讀不寫。改進確需觸及上游行為時，在 open-questions 記一條外部建議（origin.category=requirement-gap，resolution 註明 out-of-repo），不在本倉實作。
-14. **冪等與崩潰恢復**：身份三元組——`run_id`（每次 dispatch 唯一）、`task_id`（同一 implement 任務跨 attempt 共享，在 run_dispatched payload）、`attempt`（同一 task_id 內的重試序，即 round 欄位，從 1 起）。任何副作用操作前先查事件冪等：commit 查 commit_landed、會話命名查 session_bound、回填查 metrics_backfilled——命中即跳過，絕不二次執行。中斷恢復（新會話接手或進程重啟）後先執行 `recovery_scan`：重放 events.jsonl 重建各 run 狀態，再分流——(a) 有後續事件但無終態的 run（如僅 session_bound）→ 補齊缺失 metrics 後列清單請用戶裁決續等或標 failed，不自動重派；(b) run_dispatched 後再無任何事件的 run → 轉 `failed`（中斷），列清單請用戶裁決；(c) commit 存在但無 commit_landed → 核驗 sha 後補記。掃描結論記 recovery_scan 事件。恢復只修正狀態，永不重執行已完成的副作用。**Lazy 遷移**：續跑舊格式 feature（有 runs.jsonl、無 events.jsonl）時——由舊行合成事件（每行：run_dispatched＋pending→running＋如有數據則 metrics_backfilled＋終態轉換 ok/verified→verified、null/error→failed；殘留 running 的行不給終態、留待 recovery_scan 分流），寫一條 ledger_migrated 總事件（payload={source,rows}），再將 runs.jsonl 改名 runs.jsonl.pre-es.bak 保留（不刪除）。
+14. **冪等與崩潰恢復**：身份三元組——`run_id`（每次 dispatch 唯一）、`task_id`（同一 implement 任務跨 attempt 共享，在 run_dispatched payload）、`attempt`（同一 task_id 內的重試序，即 round 欄位，從 1 起）。任何副作用操作前先查事件冪等：commit 查 commit_landed、會話命名查 session_bound、回填查 metrics_backfilled——命中即跳過，絕不二次執行。中斷恢復（新會話接手或進程重啟）後先執行 `recovery_scan`（重放與 run 形態判定循 ledger skill §恢復與 lazy 遷移）、再分流——(a) metrics 缺失的 run → 補齊 metrics 後列清單請用戶裁決續等或標 failed，不自動重派；(b) 中斷的 run → 轉 `failed`（中斷），列清單請用戶裁決；(c) commit 存在但無 commit_landed → 核驗 sha 後補記。恢復只修正狀態，永不重執行已完成的副作用。恢復流程與 lazy 遷移合成規則見 ledger skill §恢復與 lazy 遷移。
 15. **Retry Policy**：per-task 重試上限——同一 task_id 最多 3 次 attempt；第 3 次仍未 verified → 不自動重派，帶 findings 送 `speckit-triage`（category 由 triage 判定，通常 impl-defect），triage 也裁決不了 → 按三振流程請示用戶。階段級停止條件——同一階段連續兩次 gate=FAIL（round ≥ 2）後，下一次 FAIL 必須經 triage 顯式裁決（rework:<stage> 或 halt），不得直接重跑該階段 subagent；同一階段連續兩次 gate-malformed → 視為系統性缺陷（疑 boxer 版本或輸出契約不一致），halt 請示用戶。錯誤指紋——沿用 triage 指紋（stage＋Target 正規化＋根因關鍵詞），同指紋重派累計計數、第三次即三振（規則 12 既有條款，此處交叉引用）；triage 裁決報告的 findings[].category 用於台賬交叉統計與後續覆盤。
 16. **Token Budget**：已取消（用戶裁決 2026-12-31、T26）——無預算值、無超預算 halt、無累計消耗呈報；tokens 僅作為 audit 數據記錄於台賬 metrics_backfilled（fold／metrics 格式不變）。歷史數字存檔於 004 retrospective。
 17. **Agent 能力路由**：dispatch 時按任務性質選擇適合的 agent 與模型，並在 run_dispatched payload 記 `agent`／`model`（schema 見 ledger skill；覆盤據此做配置級成本品質分析）。路由原則——探索、檢索、文檔查閱、CI 執行 → 唯讀探索型 agent；對抗驗證與攻擊面審查 → red-team 型 agent（如 speckit-boxer dispatch）；快速原型、樣板、日常小改 → 快速產出型 agent；依賴更新、清理、CI 穩定化 → 維護型 agent；多步驟複雜調查 → general 型；無適合專長 → 默認 coding agent。模型選擇對齊複雜度：常規機械任務用默認模型，設計、裁決、終驗用高推理模型；環境無對應 agent 時降級為默認 agent 並在 anchor 註明。路由調整建議一經覆盤產出（summary 配置對比），按規則 13 落點。
