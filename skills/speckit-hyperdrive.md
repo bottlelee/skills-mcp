@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 23
+version: 24
 created: '2026-12-23T10:31:14.488138+00:00'
-updated: '2026-12-31T17:36:59.131824+00:00'
+updated: '2026-12-31T18:40:39.472123+00:00'
 name: speckit-hyperdrive
 description: Spec Kit 全工作流編排器——串聯 specify→plan→tasks→implement，每階段產物交由 speckit-boxer 對抗驗證、speckit-triage 裁決回退；所有執行 dispatch 給 subagent 並按需注入 constitution.md，全程記錄 runs/open-questions 台賬供覆盤。觸發：用戶調用 speckit-hyperdrive，或輸入含魔法詞 HYPERDRIVE / HYPERDRIVE ON（進全自動模式）；HYPERDRIVE OFF 退出自動模式。
 tags:
@@ -18,6 +18,7 @@ depends_on:
 - speckit-hyperdrive-ledger
 - speckit-parallel-exec
 ---
+
 
 
 
@@ -65,6 +66,10 @@ depends_on:
 
 18. **驗證 dispatch 資訊屏障（盲測）**：dispatch 驗證類 subagent（speckit-boxer 階段驗證／終驗、批次 verifier、驗收條件調整審查審核）時，dispatch prompt 只傳——待驗產物路徑、對應階段參照物鏈（用戶原始訴求／spec.md／plan.md／tasks.md）、必要的 constitution 摘錄、輸出契約（gate-json）與工作目錄；明確排除並聲明不得查閱——生產者自報內容、events.jsonl／triage-log.md／open-questions.jsonl 的過程史、生產者身份與 run 史（agent／model／session／attempt 輪次）、以及 orchestrator 自身的預期或裁量傾向。驗證結論只能由產物＋參照物獨立得出；參照物不足即 finding，不借過程物料補全。本條不約束 triage（裁決者需過程史做指紋統計與三振計數）與 metrics 回填 subagent（按 opencode-session-metrics 契約只按 session_id 唯讀查詢）。
 
+19. **驗證環境機械隔離（淨化快照）**：驗證類 dispatch（規則 18 所列諸類）不直接使用含過程台賬的工作目錄——orchestrator 先在 `<workdir>/.tmp/verify-<run_id>/` 建淨化快照：代碼樹副本，剔除 feature 目錄的過程台賬檔（events.jsonl／open-questions.jsonl／triage-log.md／hyperdrive-state.md）與 .venv／node_modules／.git 等快取；產物與參照物（spec.md／plan.md／tasks.md／constitution、代碼、測試）保留。verifier 的 workdir＝快照；dispatch prompt 的物料清單＝快照內檔案子集。規則 18 的聲明級屏障由此升級為物理屏障：驗證者根本讀不到過程物料。快照相對路徑與源樹一致，findings 的 target 可一一映射；快照前機械核驗產物 md5 與源一致（機械操作，不算親手產出）。並行模式的快照自整合分支 worktree 建（見 `speckit-parallel-exec`）。驗證紅時快照保留供 triage 查證（feature 收尾隨 .tmp 清理）。triage／metrics 回填 subagent 不受本條約束（其職能需要過程史）；生產角色（implement 實作者、測試作者）亦不隔離——於真實工作目錄作業、可讀過程史作為學習訊號（屏障所排除的是裁決角色，生產角色之過程史無裁決污染風險）。
+20. **高危 gate 雙驗證（dual-verifier 交叉）**：兩處高危 gate 採雙驗證——implement 終驗（步驟 5）與驗收條件調整審查（規則 10）：dispatch 兩個彼此獨立的 boxer 驗證 run（並行、各以規則 19 淨化快照為工作目錄、prompt 物料相同、互不知曉對方存在與結論），各自產出 gate-json。路由：**雙 PASS** → 推進（兩個裁決一併記入該 run anchor）；**雙 FAIL** → FAIL，findings 合併送 triage；**一 PASS 一 FAIL** → fail-closed 視同 FAIL（送 triage，anchor 記交叉分歧與兩個裁決，供 triage 作 process-defect 候選裁決）。分歧不以第三次重跑解決——任何加跑仍屬同一 FAIL 路由、由 triage 裁決。非高危階段 gate（specify／plan／tasks／clarify 等）維持單 boxer。
+21. **盲態測試作者（test-first）**：implement 階段每個任務兩段 dispatch——**段 A 測試作者**：dispatch 一個獨立 subagent，只依據 spec.md／plan.md／tasks.md（規則 18 屏障適用）為該任務撰寫測試；此刻該任務實作尚不存在，盲態天然成立。段 A 為獨立 run（task_id 共享、anchor.phase=test-author），完成判據＝機械核驗（測試檔存在＋解析／編譯通過，state_transition trigger=mechanical-check）。**段 B 實作者**：另一個 subagent 領取任務＋段 A 測試檔路徑，紀律＝段 A 測試即驗收基準，不得弱化（刪用例、鬆斷言）——確需調整走規則 10 調整請求；RED-first 證據由「段 A 測試在實作前必紅」天然滿足（規則 12(a) 證據契約）。測試作者據 spec 判定任務無可測面（純機械改動等）時，anchor 記 phase-fallback 與理由，段 B 回落原流程（實作者自寫測試＋常規驗證）。批次 verifier 照常復跑（規則 12(c)）；並行模式下段 B 由段 A 阻塞（`speckit-parallel-exec` 依賴閘）。
+
 ## 台賬格式
 
 > 格式契約（events.jsonl 事件類型與 payload 契約、fold 定義、open-questions.jsonl schema 與枚舉、會話命名機制、批量回填協議、舊 runs.jsonl 兼容語義）見 skill `speckit-hyperdrive-ledger`（depends_on）。舊 feature 目錄的 runs.jsonl／runs.jsonl.pre-es.bak 為只讀舊格式（status=ok 等同 verified），orchestrator 不寫；speckit-summary 雙讀兼容。
@@ -75,7 +80,7 @@ depends_on:
 2. **Specify**：dispatch subagent 執行 /speckit.specify <用戶輸入> 產出 spec.md → 另 dispatch `speckit-boxer` 驗證（參照物＝用戶原始訴求 + constitution）。通過→下一階段；不通過→findings 送 `speckit-triage`，按其裁決回退：需求含糊用 /speckit.clarify 修正後重驗，否則重回 specify。
 3. **Plan**：dispatch subagent 執行 /speckit.plan 產出 plan.md → `speckit-boxer` 驗證（參照物＝spec.md，嚴格對齊；偏離 spec 即 finding）。
 4. **Tasks**：dispatch subagent 執行 /speckit.tasks 產出 tasks.md → `speckit-boxer` 驗證（參照物＝plan.md：任務可溯源、覆蓋完整、無憑空新增；**需求追溯**：每個任務必須引用需求編號（FR/SC），boxer 核對 spec 需求全覆蓋——無任務對應的需求即 finding）。
-5. **Implement**：tasks 通過後按 tasks.md 拆解，**一個 task 指派一個 subagent**——每個任務由專屬 subagent 單獨執行（禁止同一 subagent 串行領取多個任務），依全局規則 2 的並行上限分批派發；每個任務 dispatch 前向 events.jsonl append 一條 run_dispatched 事件（payload 的 task_id 寫任務編號（Txx）、anchor 寫簡名）。subagent prompt 註明：只執行 /speckit.implement 中該單一任務的流程、遵守全局規則 8 證據紀律、規則 10 驗收紀律（不得調整驗收條件繞過測試）與規則 12 完成判定契約（完成須附可復驗證據，任務級核驗與批次級復跑見該條）、完成後按全局規則 7 commit。全部任務完成 → `speckit-boxer` 終驗（參照物＝spec.md / plan.md / tasks.md + constitution 合規條款 + **需求→測試映射閉合**：每項 FR/SC 至少一條驗證證據錨點——測試用例或驗收記錄，缺口即 finding），依全局規則 6 裁決契約路由。
+5. **Implement**：tasks 通過後按 tasks.md 拆解，**一個 task 指派一個 subagent**——每個任務由專屬 subagent 單獨執行（禁止同一 subagent 串行領取多個任務），依全局規則 2 的並行上限分批派發；每個任務按全局規則 21 兩段 dispatch——段 A 盲態測試作者（test-first）、段 B 實作者；每個任務 dispatch 前向 events.jsonl append 一條 run_dispatched 事件（payload 的 task_id 寫任務編號（Txx）、anchor 寫簡名）。subagent prompt 註明：只執行 /speckit.implement 中該單一任務的流程、遵守全局規則 8 證據紀律、規則 10 驗收紀律（不得調整驗收條件繞過測試）與規則 12 完成判定契約（完成須附可復驗證據，任務級核驗與批次級復跑見該條）、完成後按全局規則 7 commit。全部任務完成 → 規則 20 雙 boxer 終驗（兩個獨立驗證者並行、分歧 fail-closed，參照物＝spec.md / plan.md / tasks.md + constitution 合規條款 + **需求→測試映射閉合**：每項 FR/SC 至少一條驗證證據錨點——測試用例或驗收記錄，缺口即 finding），依全局規則 6 裁決契約路由。
 6. **收尾**：驗收不合格 → triage 裁決回退到哪一步（strike 計數繼續累计）；通過或用戶接納遺留問題後，回填 precheck 承諾的 AGENTS.md / README.md 內容，輸出產物清單 + 已知問題 + strike 史，並 record_skill_run。完成判據追加：覆盤物料齊備——`events.jsonl`、`open-questions.jsonl`、`triage-log.md` 均存在且非空（舊 feature 目錄無 events.jsonl 者先按規則 14 lazy 遷移），且事件重放無未閉合 run（全部有終態事件；有殘留則先執行規則 14 的 recovery_scan、再做最後一次批量 metrics 回填）；隨後提示用戶可調用 `speckit-summary` 做 feature 覆盤審計。覆盤產出的 prompt 改進清單（OQ `prompt_fix_candidate` 與 summary Action Items）按全局規則 13 落點處置——寫入技能層，不改官方 speckit 文件。
 
 ## 常見陷阱 / 例外處理

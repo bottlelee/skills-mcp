@@ -1,8 +1,8 @@
 ---
 scope: global
-version: 1
+version: 2
 created: '2026-12-30T17:15:44.648464+00:00'
-updated: '2026-12-30T17:15:44.648464+00:00'
+updated: '2026-12-31T18:40:39.495832+00:00'
 name: speckit-parallel-exec
 description: 多 subagent 並行執行機制——編排器（speckit-hyperdrive 等）要同時 dispatch ≥2 個彼此獨立的任務、需要成批、隔離與整合時載入。內容：依賴閘（depends_on/blocked_by）、衝突檢查與並行度下調、git worktree 生命週期、integrator 整合流程、merge 衝突處理、串行降級。全部為本地 git 操作，永不 push。
 tags:
@@ -10,6 +10,7 @@ tags:
 - parallel
 - worktree
 ---
+
 
 
 # speckit-parallel-exec
@@ -34,7 +35,7 @@ tags:
 3. **並行執行紀律**：**共享文件禁寫**——並行 subagent 不寫 tasks.md、台賬或任何自己 worktree 外的文件；tasks.md checkbox 由 integrator 於整合時統一更新。
 4. **整合合併**（前置：批內全部任務分支已返回且過 orchestrator 機械核驗）：
    - dispatch 一個 **integrator** subagent：從 HEAD 建整合分支 `hyperdrive/integrate/<batch_id>`，按任務順序逐一 merge 各任務分支（優先 `--ff-only`，否則 `--no-ff`），並同步更新 tasks.md checkbox 與錨點物料。
-   - dispatch **批次 verifier**（唯讀）於整合分支的 worktree 實跑該批全部相關測試——此即編排器規則 12(c) 批次復跑在並行模式的形態。
+   - dispatch **批次 verifier**（唯讀）實跑該批全部相關測試——此即編排器規則 12(c) 批次復跑在並行模式的形態；verifier 的工作位置＝自整合 worktree 所建之淨化快照（剔除過程台賬檔，循編排器規則 19），物理隔絕過程物料。
    - **綠**：主工作目錄 fast-forward 到整合分支；orchestrator append `commit_landed` 事件（payload 帶 integrate={branch, integrated:true}），相關 task run 轉 `verified`；清理該批全部 worktree 與分支。
    - **紅**：刪整合分支與 worktree，相關 task run 轉 `failed`，findings 送 triage——返工任務開新分支重跑本流程。
 5. **清理**：任務整合完成或被取消後 `git worktree remove <path>`；未合併分支的刪除記入 anchor（reflog 可恢復，屬機械操作）。
