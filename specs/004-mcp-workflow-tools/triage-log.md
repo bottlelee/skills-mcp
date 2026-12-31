@@ -270,5 +270,5 @@
 
 - **ruling**：用戶指示「cancel the tokens budget」——hyperdrive 工作流的 token budget 機制完全取消：無預算值（run／stage／feature 三級）、無超預算 halt、無累計消耗呈報。取代 2026-12-30「降為參考值、不強制」裁決。
 - **scope**：tokens 仍記錄於台賬 metrics_backfilled（audit 數據；fold／metrics schema 不變——004 已交付 server 契約不受影響）。取消的是預算框架、非 metrics 記錄。heartbeat-governor skill（cron 預算暫停）為另一事項、不在本裁決範圍。
-- **codification**：hyperdrive 規則 16 → 取消注記（P-H `prop-20261231-131916-bf6aad6bfad4`、v20→v21；內容 20476 B——刪除縮小 body 回落 20480 上限內、餘量僅 4 B，P2-09 拆分議題仍 open）＋summary 自動分析「預算消耗核對」移除（P-S `prop-20261231-131916-37b9ba7d415c`、v7→v8）——両案 validated、apply 待用戶同意。
+- **codification**：hyperdrive 規則 16 → 取消注記（P-H `prop-20261231-131916-bf6aad6bfad4`、v20→v21；內容 20476 B——刪除縮小 body 回落 20480 上限內、餘量僅 4 B，P2-09 拆分議題仍 open）＋summary 自動分析「預算消耗核對」移除（P-S `prop-20261231-131916-37b9ba7d415c`、v7→v8）——両案用戶同意已 apply（2026-12-31）：hyperdrive v21＋summary v8、mirror 同步入庫。
 - **歷史存檔**：004 累計 burn 5,418,022（覆蓋 59/86）存檔於 retrospective.md §②；原提議值 run 40k／stage 150k／feature 600k 作廢。
