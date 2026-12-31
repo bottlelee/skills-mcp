@@ -243,3 +243,18 @@
 - **note**：§Absorb L45 的 intended landing 提及「data-model §7 rule (c) **+ surface-contracts §2.2 semantics pins**」；但 OQ-016 授权明文挙挙的 bounded edits 仅三処（ledger-contract §6／data-model §7/§8／plan.md）——r080 正確未触 surface-contracts（授权 envelope 外、如実回報）。
 - **ruling**：OQ-016 授权清單為 operative envelope（用戶裁決優先）；該处語义**已承載**——F3-a/F3-b 测试的 exact-key-set 断言以 §2.2-derived `CONTRACT_KEY_UNIVERSE` 構建（r070 報告：`_collect_keys(res) - CONTRACT_KEY_UNIVERSE == set()`——invented field structurally impossible）。surface-contracts §2.2 pin 不属 OQ-016 envelope；T029 re-verification/boxer-accept 若判必要、另行裁決（不阻斷 T030）。
 - **r080 落地**：`265332b`（+6/−1、三檔、四処 edits 均 §Absorb wording 忠実承接、envelope 自查全 PASS、無 §Absorb 張力）。
+
+## T24 — boxer-accept findings 記録与处置（r086、ACCEPT、2026-12-31）
+
+- **verdict**：ACCEPT（gate-json PASS、blocking 0、無 confirmed CRITICAL/HIGH）。AP-2/3/4/5＋hermeticity 独立復核 CONFIRMED SAFE；FR/SC 閉環無 gap；容器 gate 独立重跑 GREEN（1223＋7 設計内 skip＝1230）。
+- **findings（全部 recorded、non-blocking——boxer 判定无一構成 rework 理由）**：
+  - **F1 MEDIUM**：ledger.py `_classify_line` 用 `.match()` vs fold.py `.fullmatch()`——尾随換行 event_id 登録侧 silent well-formed、fold 侧 corrupt、后续 id 重分配撞号無警告（触発面＝手工篡改、工具自身永不產生）。Remediation：fullmatch 或 `\Z` 錨定（単行修復候選）。
+  - **F2 MEDIUM**：recovery_scan unknown-run 豁免（ledger.py L656-661）与 ledger-contract §6 run-existence 行張力、無裁決記録、測試両面皆未钉。Remediation：裁決＋補钉。
+  - **F3 MEDIUM**：caller-controlled list 字段（findings/blocked_by/artifacts 元素）無界——単次多 MB 行入 ledger；spec L89 disk-exhaustion 理由句張力（但三方文檔一致排除、e9999 総数約束）。Remediation：裁決（META 辺界延伸与否）或明文豁免記録。
+  - **F4 MEDIUM**：gate.py `_discover_blocks` off-by-one（L169-174）——相隣 block 誤分類 NON_TERMINAL_BLOCK（路由安全不破、全 fail-closed；破的是 reason-code 精確）。Remediation：単行修復（`continue`）。
+  - **F5 MEDIUM**：duplicate-hit 路徑之 corrupt warning 無測試钉（mutant 存活、行為現狀正確）。Remediation：補一条測試。
+  - **F6 MEDIUM**：`model:str` 験証拒 100% live orchestrator 実践（77/77 run_dispatched model:null）——工具上線後首次機械 dispatch 即撞拒。data-model §1.1 钉 model(str)、実現忠実；skill 鏡像 model 類型未钉（A11(d) defer 在案）。Remediation：裁決（接受 null 与否）或 skill follow-up 钉 payload 形態。
+  - **F7 LOW**：路徑解析 raw exception（null-byte/symlink-loop/ENAMETOOLONG）落 _wrap blanket（無洩漏、FR-021 合規、但 untyped）。Remediation（可選）：OS 異常映射 typed 碼。
+  - **F8 LOW**：空字串 feature 解析到 root 本身（containment 内、語义 odd）。Remediation：拒絶空/`.` feature（建議）。
+  - **F9 設計記録**：fold 僅 envelope 級験証（data-model §6 corrupt 模型即 envelope 級、登録侧験証補位）——非缺陷。
+- **処置**：全部 recorded non-blocking。**修復路由属 scope 問題**（交付判定已対 f66e737 作出、post-delivery code change 需用戶指示）——F1/F4/F5 為修復候選（単行級＋補钉）、F2/F3/F6 為裁決項（可併入 post-feature skill follow-up：F6 与 A11(d) 的 model 類型钉同一処）、F7/F8/F9 記録在案。用戶指示即可开修復 batch（修復後需容器 gate 重跑維持交付完整性）。
