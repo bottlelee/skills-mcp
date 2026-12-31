@@ -1343,3 +1343,158 @@ def test_sc002_crash_resume_replay_equivalence(wsf):
         keyed = Counter(k for k in (_idempotency_key(ln) for ln in lines) if k)
         for key, count in keyed.items():
             assert count == 1, f"duplicate keyed line for {key}"
+
+# ============================================================================
+# T24 findings — r088 A5 fix batch (post-delivery; RED-first per dispatch)
+# ============================================================================
+
+def test_t24_f1_trailing_newline_run_id_refused_at_wire(wsf):
+    """T24/F1 (caller-side leg, third anchor beyond the two _classify_line
+    anchors): a caller-supplied run_id carrying a trailing newline
+    ("r001\\n") passed ``_validate_params``' ``RUN_ID_RE.match()`` —
+    Python's ``$`` matches before a trailing newline — and would have been
+    STORED, where the fold-side fullmatch then refused the SAME line (the
+    tool would be self-seeding a corrupt line — violating the F1 finding's
+    own premise that the tool never produces one). Post-fix the wire
+    boundary uses the same fullmatch discipline: the injection is refused
+    as WORKFLOW_VALIDATION_ERROR and NOTHING is written.
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f1-wire"
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, feature, "r001\n", "run_dispatched", _dp())
+    assert excinfo.value.code == CODE_VALIDATION
+    assert not _ledger_bytes(root, feature)      # zero writes on refusal
+
+
+def test_t24_f2_recovery_scan_unknown_run_accepted_ghost_fold(wsf):
+    """T24/F2 pin (correction-of-record — ZERO behavior change): the
+    ``recovery_scan`` run-existence exemption is BY DESIGN — a recovery-
+    time event's job is recording findings about runs whose records are
+    incomplete or MISSING, so a scan referencing an unknown run_id is
+    legitimate; adding the §6 run-existence check there would break
+    recovery semantics (ledger-contract §6 clarification line, T24/F2).
+
+    Pinned: (a) unknown-run recovery_scan registers cleanly (current
+    behavior — no WORKFLOW_NOT_FOUND), while the contrast type
+    (session_bound) + the SAME unknown run IS refused (the exemption is
+    recovery_scan-specific — the §6 run-existence row governs the other
+    lifecycle types); (b) the fold shows the scanned run as a documented
+    GHOST — a pending entry with every identity field null (honest
+    visibility of a run that was only ever scanned, never dispatched).
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f2"
+    _dispatch(service, feature, "r001")            # ledger scaffold
+
+    # (a) unknown-run recovery_scan — accepted (the exemption)
+    res = _rec(service, feature, "r999", "recovery_scan",
+               _rs(("r999: records incomplete — dispatch line missing",)))
+    assert res["ok"] is True and res["appended"] is True
+    assert res["warnings"] == []
+
+    # contrast: another lifecycle type + the SAME unknown run ⇒ refused
+    with pytest.raises(ServiceError) as excinfo:
+        _rec(service, feature, "r999", "session_bound", _sb())
+    assert excinfo.value.code == CODE_NOT_FOUND
+
+    # (b) fold ghost shape — documented expected (contract §6 clarification)
+    q = service.query_metrics(feature)
+    assert q["ok"] is True
+    ghost = next(r for r in q["runs"] if r["run_id"] == "r999")
+    assert ghost["status"] == "pending"
+    assert ghost["resolved"] is False
+    for field in ("stage", "task_id", "round", "skill", "agent", "model",
+                  "constitution_hash", "skill_version", "anchor"):
+        assert ghost[field] is None, f"ghost field {field} must be null"
+    assert ghost["blocked_by"] == []
+    assert ghost["session_id"] is None
+    assert ghost["backfill"] == "missing"
+    assert ghost["last_event"]["type"] == "recovery_scan"
+
+
+def test_t24_f3_dep_gate_refusal_echo_truncated(wsf):
+    """T24/F3: the dep-gate refusal message echoes caller-controlled task
+    names — pre-fix a blocked_by element was echoed VERBATIM into the
+    refusal message (an unbounded element echoed up to the full payload;
+    even within the post-F3 2 KB element bound, a 2 KB unmet name echoed
+    2 KB into the message). Post-fix each echoed value is truncated to
+    ≤200 chars with an explicit marker — the refusal message is no longer
+    an amplification surface for caller-controlled sizes (the truncation
+    is explicit, never silent).
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f3-dep"
+    _dispatch(service, feature, "r001")            # scaffold; T1 pending
+    long_name = "x" * 2000                         # ≤2 KB element (F3 bound)
+    with pytest.raises(ServiceError) as excinfo:
+        _dispatch(service, feature, "r002", task_id="T2", round_=1,
+                  blocked_by=[long_name])
+    assert excinfo.value.code == CODE_DEP_UNMET
+    msg = excinfo.value.message
+    assert long_name not in msg                    # NOT echoed verbatim
+    assert "[echo truncated" in msg                # explicit truncation marker
+    # the refusal still names the fact: unmet task(s), no verified run
+    assert "blocked_by" in msg
+
+
+def test_t24_f6_model_null_dispatch_roundtrip(wsf):
+    """T24/F6 end-to-end: the live orchestrator's actual dispatch shape
+    (``model: null`` — 77/77 of 004's own ledger lines) registers cleanly
+    through the service and the fold reports model null. Pre-fix this was
+    a hard WORKFLOW_VALIDATION_ERROR on the first mechanical dispatch —
+    the tool would have refused 100% of live orchestrator traffic.
+    """
+    service, root = wsf
+    feature = "specs/004-t24-f6"
+    res = _rec(service, feature, "r001", "run_dispatched", _dp(model=None))
+    assert res["ok"] is True and res["appended"] is True
+
+    lines = _parse_lines(_ledger_bytes(root, feature))
+    assert lines[-1]["payload"]["model"] is None
+
+    q = service.query_metrics(feature)
+    run = next(r for r in q["runs"] if r["run_id"] == "r001")
+    assert run["model"] is None
+
+
+def test_t24_f7_null_byte_feature_typed_at_service(wsf):
+    """T24/F7 (service-level — the dispatch's RED test): a null-byte
+    feature arrives as a typed WORKFLOW_VALIDATION_ERROR, NOT a raw
+    ValueError — pre-fix the raw ValueError escaped to the wiring layer's
+    blanket branch (FR-021-compliant but untyped: no catalog code). Pinned
+    on BOTH tool methods that resolve the feature (record_event pre-lock
+    containment + query_metrics step 1). Zero creation on the refusal.
+    """
+    service, root = wsf
+    for call in (
+        lambda: _rec(service, "bad\0feature", "r001", "run_dispatched",
+                     _dp()),
+        lambda: service.query_metrics("bad\0feature"),
+    ):
+        with pytest.raises(ServiceError) as excinfo:
+            call()
+        assert excinfo.value.code == CODE_VALIDATION
+    # zero creation: the root was never populated (refusal is pre-lock)
+    assert not root.exists()
+
+
+def test_t24_f8_empty_and_dot_feature_refused_zero_creation(wsf):
+    """T24/F8: an empty-string or ``.`` feature resolves to the workflow
+    root ITSELF — pre-fix that was ACCEPTED and the ledger (plus lock
+    file) would be written at the root, outside any feature directory.
+    Post-fix: degenerate features are refused (WORKFLOW_VALIDATION_ERROR)
+    on BOTH tool methods, with ZERO creation — nothing is written at the
+    root (the pre-fix write target stays absent).
+    """
+    service, root = wsf
+    for feature in ("", "."):
+        with pytest.raises(ServiceError) as excinfo:
+            _rec(service, feature, "r001", "run_dispatched", _dp())
+        assert excinfo.value.code == CODE_VALIDATION
+        with pytest.raises(ServiceError) as excinfo:
+            service.query_metrics(feature)
+        assert excinfo.value.code == CODE_VALIDATION
+    # zero creation: no events.jsonl / lock file at the root
+    assert not (root / LEDGER_NAME).exists()
+    assert not (root / LOCK_NAME).exists()

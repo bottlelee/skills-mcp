@@ -122,8 +122,14 @@ from mcp_skills.service import ServiceError
 
 from .fold import fold_ledger
 from .gate import parse_gate
-from .ledger import CODE_ROOT_ESCAPE, LEDGER_NAME, LedgerIO
+from .ledger import (
+    CODE_ROOT_ESCAPE,
+    CODE_VALIDATION_ERROR,
+    LEDGER_NAME,
+    LedgerIO,
+)
 from .paths import (
+    WorkflowPathError,
     WorkflowRootEscapeError,
     canonicalize_root,
     resolve_feature_path,
@@ -315,6 +321,11 @@ class WorkflowService:
             feature_dir = resolve_feature_path(self.root, feature)
         except WorkflowRootEscapeError as exc:
             raise ServiceError(CODE_ROOT_ESCAPE, str(exc)) from exc
+        except WorkflowPathError as exc:
+            # T24/F7/F8 — same typed mapping as the registration boundary
+            # (WORKFLOW_VALIDATION_ERROR for unresolvable/degenerate
+            # features; never raw, never a root write).
+            raise ServiceError(CODE_VALIDATION_ERROR, str(exc)) from exc
 
         # Wire semantics "int|null default 3": omission/null are already
         # resolved to 3 by the boundary; the None guard covers direct

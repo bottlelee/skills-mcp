@@ -57,6 +57,7 @@ from pathlib import Path
 
 __all__ = [
     "WorkflowRootEscapeError",
+    "WorkflowPathError",
     "canonicalize_root",
     "resolve_feature_path",
 ]
@@ -71,6 +72,30 @@ class WorkflowRootEscapeError(Exception):
     Per §3 the refusal message carries the offending feature value; raising
     this exception creates/modifies NOTHING on the filesystem (data-model §8
     L159: "no file created/modified").
+    """
+
+
+class WorkflowPathError(Exception):
+    """A caller-supplied ``feature`` cannot be resolved to a usable ledger
+    path (T24/F7/F8 — catalog code ``WORKFLOW_VALIDATION_ERROR``):
+
+    * OS-level resolution failure — embedded null byte (``ValueError``),
+      symlink loop (``RuntimeError("Symlink loop")`` on ≤3.12; 3.14+
+      returns the contained path instead — measured r088), path-too-long
+      (``OSError``/ENAMETOOLONG where the runtime surfaces it): pre-fix
+      these raw exceptions escaped to the wiring layer's blanket branch
+      (wire-safe, FR-021, but UNTYPED — no catalog code);
+    * degenerate feature — empty string, ``"."``, or ANY value resolving to
+      the workflow root ITSELF (``Path("") == Path(".")``): the ledger would
+      be written at the root, outside any feature directory — the root is
+      not a feature (FR-011 creation discipline: only a feature directory
+      holds a ledger).
+
+    Sibling of :class:`WorkflowRootEscapeError`, never overlapping (this
+    class is NOT an ``OSError``/``ValueError`` subclass — the containment
+    error propagates through the resolution boundary untouched). Both map
+    to a catalog ``ServiceError`` at the service boundary (ledger.py /
+    service.py), same mapping discipline.
     """
 
 
@@ -113,14 +138,46 @@ def resolve_feature_path(canonical_root: Path,
     canonical path untouched (directory creation belongs to append time,
     §8 L160); refusal raises before any fs effect. A non-existent path under
     the root is a LEGAL candidate (existence is not a refusal object).
+
+    T24/F7: OS-level resolution failures (null-byte ``ValueError``, symlink
+    loop ``RuntimeError`` on ≤3.12 — 3.14+ returns the contained path
+    instead, measured r088 — ``OSError``/ENAMETOOLONG where surfaced) are
+    mapped to :class:`WorkflowPathError`, never raw exceptions.
+    T24/F8: a feature resolving to the workflow root ITSELF (empty string /
+    ``"."`` / ``sub/..``) is refused — the root is not a feature directory
+    and the ledger must never be written there.
     """
     root = Path(canonical_root).resolve()
     candidate = Path(feature)
     joined = candidate if candidate.is_absolute() else root / candidate
-    resolved = joined.resolve()
+    try:
+        resolved = joined.resolve()
+    except (ValueError, OSError, RuntimeError) as exc:
+        # T24/F7 — ValueError: null byte (all runtimes); OSError:
+        # ENAMETOOLONG/ELOOP-class failures where the runtime surfaces
+        # them; RuntimeError: pathlib's symlink-loop signal on ≤3.12
+        # (measured 3.11/3.12; 3.14 returns the contained path instead).
+        # WorkflowRootEscapeError is NEVER caught here (sibling class —
+        # raised below, after this block).
+        raise WorkflowPathError(
+            f"feature path {feature!r} cannot be resolved: "
+            f"{type(exc).__name__}: {exc} "
+            f"(WORKFLOW_VALIDATION_ERROR)"
+        ) from exc
     if not resolved.is_relative_to(root):
         raise WorkflowRootEscapeError(
             f"feature path {feature!r} resolves to {resolved}, outside the "
             f"canonical workflow root {root} (WORKFLOW_ROOT_ESCAPE)"
+        )
+    if resolved == root:
+        # T24/F8 — degenerate feature: "" / "." / anything root-equivalent
+        # would place events.jsonl at the workflow root itself, outside any
+        # feature directory (FR-011: only a feature directory holds a
+        # ledger). Refused before any creation.
+        raise WorkflowPathError(
+            f"feature path {feature!r} resolves to the workflow root "
+            f"itself ({root}) — an empty or \".\" feature would write "
+            f"events.jsonl at the root instead of a feature directory "
+            f"(WORKFLOW_VALIDATION_ERROR)"
         )
     return resolved

@@ -116,12 +116,14 @@ from .contract import (
     TERMINAL_STATES,
     WARNING_DUPLICATE_DIVERGENT,
     WARNING_LEDGER_CORRUPT,
+    echo_repr,
     next_event_id,
     next_run_id,
     validate_payload,
     validate_round,
 )
 from .paths import (
+    WorkflowPathError,
     WorkflowRootEscapeError,
     canonicalize_root,
     resolve_feature_path,
@@ -247,12 +249,18 @@ def _classify_line(seg: bytes, lineno: int, offset: int):
 
     # Class 3 — envelope CONTRACT FORMAT (§6; contract.py's regexes + the
     # 14-value STAGES set are reused verbatim — zero duplication).
-    if not EVENT_ID_RE.match(obj["event_id"]):
+    # T24/F1: FULLMATCH, not match — Python's ``$`` matches before a
+    # trailing newline, so ``.match()`` accepted "e0001\n"-style ids while
+    # fold.py's fullmatch refused the SAME line (silent registration-side
+    # well-formedness + silent id reallocation collision). Both sides now
+    # share ONE fullmatch discipline (contract.py's _highest_well_formed
+    # and fold.py's _scan_line already used fullmatch).
+    if not EVENT_ID_RE.fullmatch(obj["event_id"]):
         return None, CorruptLine(
             lineno, offset,
             f"envelope contract-format violation: event_id "
             f"{obj['event_id']!r} violates ^e\\d{{4}}$", excerpt)
-    if not RUN_ID_RE.match(obj["run_id"]):
+    if not RUN_ID_RE.fullmatch(obj["run_id"]):
         return None, CorruptLine(
             lineno, offset,
             f"envelope contract-format violation: run_id {obj['run_id']!r} "
@@ -346,12 +354,16 @@ def _enforce_dep_gate(records: list[dict], blocked_by: list) -> None:
                       and info["status"] == "verified"}
     unmet = [t for t in blocked_by if t not in verified_tasks]
     if unmet:
+        # T24/F3: echoed task names are TRUNCATED (≤ ECHO_MAX_CHARS each,
+        # explicit marker) — the refusal message must not become an
+        # amplification surface for caller-controlled sizes (pre-fix the
+        # names echoed VERBATIM).
         raise ServiceError(
             CODE_DEP_UNMET,
             f"blocked_by task(s) without a verified run "
-            f"({', '.join(map(repr, unmet))}): every blocked_by task MUST have "
-            f"a verified run (FR-006); a task with no runs at all is NOT "
-            f"verified (data-model §3). Repair: complete (or "
+            f"({', '.join(map(echo_repr, unmet))}): every blocked_by task "
+            f"MUST have a verified run (FR-006); a task with no runs at all "
+            f"is NOT verified (data-model §3). Repair: complete (or "
             f"orchestrator-waive) the blocking task(s) first.")
 
 
@@ -566,6 +578,12 @@ class LedgerIO:
             feature_dir = resolve_feature_path(self.root, feature)
         except WorkflowRootEscapeError as exc:
             raise ServiceError(CODE_ROOT_ESCAPE, str(exc)) from exc
+        except WorkflowPathError as exc:
+            # T24/F7/F8 — OS-level resolution failures (null byte / symlink
+            # loop / ENAMETOOLONG) + degenerate features ("" / "." /
+            # root-equivalent) are TYPED refusals (WORKFLOW_VALIDATION_
+            # ERROR), never raw exceptions and never root writes.
+            raise ServiceError(CODE_VALIDATION_ERROR, str(exc)) from exc
 
         self._validate_params(run_id, stage, type, payload)
 
@@ -738,7 +756,13 @@ class LedgerIO:
                     f"run_id is required for {type!r} — omitted run_id is "
                     f"legal ONLY for run_dispatched (auto-allocation, "
                     f"ledger-contract §1/§4; FR-010)")
-        elif not isinstance(run_id, str) or not RUN_ID_RE.match(run_id):
+        elif not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+            # T24/F1 third anchor (same defect class, caller-input side):
+            # ``.match()`` here would accept a trailing-newline run_id
+            # ("r001\n") and STORE it — where the (fullmatch) corrupt scan
+            # then refuses the same line: the tool would self-seed a
+            # corrupt ledger. The wire boundary and both scans share ONE
+            # fullmatch discipline.
             raise ServiceError(
                 CODE_VALIDATION_ERROR,
                 f"run_id {run_id!r} violates ^r\\d{{3}}$ (ledger-contract §2; "

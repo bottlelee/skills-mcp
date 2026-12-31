@@ -375,3 +375,88 @@ def test_inside_root_symlink_resolves_to_canonical_equivalence(tmp_path):
 
     assert resolved == real                # canonical equivalence — the link target
     assert resolved.is_relative_to(root)   # still contained — NOT an escape
+
+# ============================================================================
+# T24/F7 + T24/F8 — resolution-boundary hardening (r088 A5 batch)
+# ============================================================================
+# Post-delivery findings (triage-log T24). These pin the fixed contract;
+# they import ``WorkflowPathError`` LOCALLY (the class lands with the fix)
+# so the file's existing green legs stay green during the RED phase —
+# pre-fix, the local import fails and each new test is RED on its own.
+
+
+def test_t24_f7_null_byte_feature_typed_not_raw(tmp_path):
+    """T24/F7 (unit): a feature path carrying an embedded null byte makes
+    ``Path.resolve()`` raise ``ValueError`` — pre-fix the raw ValueError
+    escaped the service layer (wire-safe via ``_wrap``'s blanket branch,
+    but UNTYPED: no catalog code for clients to branch on — FR-021
+    compliant only by the blanket, not by design). Post-fix the resolution
+    boundary maps OS-level resolution failures to ``WorkflowPathError``
+    (mapped to WORKFLOW_VALIDATION_ERROR at the service boundary).
+
+    Version note (measured r088, host 3.14 / container 3.12-slim / 3.11):
+    ``ValueError`` is the null-byte signal on all three.
+    """
+    from mcp_skills.workflow.paths import WorkflowPathError
+
+    root = tmp_path.resolve() / "root"
+    root.mkdir()
+    with pytest.raises(WorkflowPathError):
+        resolve_feature_path(root, "bad\0feature")
+
+
+def test_t24_f7_symlink_loop_typed_where_runtime_surfaces_it(tmp_path):
+    """T24/F7 (unit): a symlink loop inside the root (a→b, b→a).
+
+    Version skew (measured r088): ≤3.12 raise ``RuntimeError("Symlink
+    loop")`` from the non-strict resolve — that IS the raw-escape surface
+    the fix maps to ``WorkflowPathError``; 3.14+ returns the contained
+    link path (no exception — containment holds, the loop cannot be
+    traversed, nothing raw to map). Both legs are asserted, each against
+    the behavior the RUNNING runtime actually has — determinism within a
+    runtime is structural (same input ⇒ same branch). The container gate
+    (3.12-slim) exercises the raises leg; the host exercises the
+    acceptance leg.
+    """
+    from mcp_skills.workflow.paths import WorkflowPathError
+
+    root = tmp_path.resolve() / "root"
+    root.mkdir()
+    (root / "a").symlink_to(root / "b")
+    (root / "b").symlink_to(root / "a")
+
+    try:
+        (root / "a").resolve()
+    except Exception:
+        # this runtime surfaces the loop at resolve (≤3.12: RuntimeError)
+        # ⇒ the boundary MUST map it — never let it escape raw.
+        with pytest.raises(WorkflowPathError):
+            resolve_feature_path(root, "a")
+    else:
+        # 3.14+: non-strict resolve returns the contained path — the
+        # boundary accepts it (containment holds; no raw exception).
+        resolved = resolve_feature_path(root, "a")
+        assert resolved.is_relative_to(root)
+
+
+def test_t24_f8_empty_and_dot_features_refused(tmp_path):
+    """T24/F8 (unit): an empty-string or ``.`` feature resolves to the
+    workflow root ITSELF (``Path("") == Path(".")``; measured on 3.12 and
+    3.14 alike) — pre-fix that was ACCEPTED and the ledger would be
+    written at the root, outside any feature directory (the root is not a
+    feature). Post-fix: degenerate features (empty / ``.`` / anything
+    resolving to the root itself — ``sub/..`` included, same
+    root-equivalence class) are refused with ``WorkflowPathError``
+    (WORKFLOW_VALIDATION_ERROR at the service boundary), creating NOTHING.
+    """
+    from mcp_skills.workflow.paths import WorkflowPathError
+
+    root = tmp_path.resolve() / "root"
+    root.mkdir()
+    before = _tree_snapshot(tmp_path)
+
+    for feature in ("", ".", "sub/.."):
+        with pytest.raises(WorkflowPathError):
+            resolve_feature_path(root, feature)
+
+    assert _tree_snapshot(tmp_path) == before   # zero creation on refusal
