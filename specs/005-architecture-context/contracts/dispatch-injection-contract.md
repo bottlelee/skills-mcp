@@ -31,6 +31,13 @@ gets picked up by the next one's fresh read):
    least one data row. This is a format-level floor only; full coverage set equality is Check B's
    job at gate time, not an injection precondition.
 
+**Scope note (r011 N3)**: these preconditions are a **presence floor** — non-empty, the four
+required sections present in fixed order, Components table parseable. They do not enforce
+"exactly four": an additional `##` heading still passes injection. The **exactly-four** cap (any
+additional `##` heading fails) is the SC-006 caps' job (quickstart Q9 / map contract §3 rule 5),
+not the injection precondition — the two specs differ; the direction is safe (Q9 is the stricter
+superset).
+
 **Any failure ⇒ the same fail-closed branch as unreadable**: abort the dispatch, return control to
 the user, and the failure message **names the failed precondition** (e.g. `map content precondition
 failed: missing section "## Boundary rules"`). No hash is computed, nothing is injected, no dispatch
@@ -126,6 +133,27 @@ under the post-landing rule"), and needs no new event type. A first-eligible-`ru
 would require an externally recorded marker plus lexicographic comparison that breaks at digit-width
 growth; an event-sequence boundary would require a new boundary-marker event — both rejected as
 more moving parts. This choice is recorded here so it stays inspectable.
+
+**Intrinsic residual of the self-recorded boundary (r011 N2; accepted as residual, not a defect)**:
+a `run_dispatched` event whose `skill_version` does not parse as `speckit-hyperdrive@<digits>`
+silently drops out of the pinned population — the Population filter above defines this exclusion
+explicitly, so such events sit outside both counts by construction and can never surface as a
+coverage violation. This is the accepted residual of a self-recorded landing boundary, not an
+audit defect. An **OPTIONAL residual detector** (not part of the pinned audit) may be run ad hoc:
+a sentinel query over population-external events whose `at` timestamp post-dates the landing
+(`at` is fixed-width `%Y-%m-%dT%H:%M:%SZ` UTC — lexicographic comparison is safe):
+
+```bash
+# sentinel: population-external run_dispatched events after the landing timestamp
+# (substitute the verified landing time — N_land is pinned in §3):
+jq -r 'select(.type=="run_dispatched"
+            and (((.skill_version // "") | test("^speckit-hyperdrive@[0-9]+$")) | not))
+        | select((.at // "") >= "<landing-timestamp>")
+        | [.event_id, .at, (.skill_version // "?")] | @tsv' events.jsonl
+```
+
+— any hit is a boundary-integrity question to route via triage, never an automatic coverage
+violation.
 
 **Coverage (SC-004 = 100%)** — the two counts must be equal, same boundary filter:
 
