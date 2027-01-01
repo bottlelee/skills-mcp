@@ -54,6 +54,14 @@ defect class**.
 A structural add/remove commit that does **not** touch `ARCHITECTURE.md` is an SC-005 violation,
 detectable by this query alone.
 
+**Known limit — merge commits (r011 N1; user ruling: record, LOW)**: deletions introduced by
+merge-commit conflict resolution are invisible to the default query above — without `-m`, merge
+commits are not diffed per parent, so a conflict-resolved deletion does not surface as a `D`
+line. The backstop is the dual defense (§3): Check B (map↔tree coverage) goes red at the next
+container-gate run. The widened variant `git log -m --diff-filter=ADR --name-status …` is
+recorded as an **OPTIONAL supplement** only — the default query stays pinned as above (T007
+bounded additive note).
+
 **Synthetic verification — mandatory at landing**: before SC-005 is declared landed, the implement
 stage must prove the query catches *deletions* (the hole `AR` left):
 
