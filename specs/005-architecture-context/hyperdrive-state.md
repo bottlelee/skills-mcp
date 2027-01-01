@@ -2,8 +2,8 @@
 
 ## 當前階段與 gate 狀態
 
-- **當前階段**：tasks ⚠️ rework 完成（r017）→ **boxer round 2 復驗中（r018）**
-- **最近 gate**：boxer-check-tasks r1 FAIL → triage 6/6 必修 → r017 修補（F5 裁決摘 🔴 改 conformance probe；F6 T004 補 [P]、T005 顯式序列化）
+- **當前階段**：**implement 🏃**——tasks ✅ 閉環（gate PASS＋commit 8205b32）；首站 T001 基線 make test（r021）
+- **最近 gate**：boxer-check-tasks r2 PASS → 用戶於 HYPERDRIVE ON 下自動推進；implement 批次圖：T001 →（T002∥T003∥T007）→（T008∥T004）→（T005∥T006）→ T009（human-gated）→ T010→T011→T012→T013
 - **用戶裁決（gate 批准）**：批准 spec 入 plan；F1 取路徑 (a)（anchor 記地圖哈希，零 server 改動）
 
 ## HYPERDRIVE 模式
@@ -30,7 +30,9 @@
 | boxer-check-tasks | r015 | verified（verdict-validated，FAIL 裁決有效） |
 | triage | r016 | verified（rework:tasks，6/6 必修，無三振） |
 | tasks rework | r017 | running（round 2 產物已機械核驗；待 gate PASS 轉 verified） |
-| boxer-check-tasks | r018 | running（round 2） |
+| boxer-check-tasks | r018 | verified（round 2 gate=PASS） |
+| commit（tasks checkpoint） | r020 | verified（8205b32，5 files/308+） |
+| implement T001 | r021 | running（基線 make test，白龍馬） |
 
 ## 累計 token（已回填 runs，不含 r005/r006 自身）
 
