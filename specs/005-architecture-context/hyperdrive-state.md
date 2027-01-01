@@ -2,8 +2,8 @@
 
 ## 當前階段與 gate 狀態
 
-- **當前階段**：**implement 🏃**——tasks ✅ 閉環（gate PASS＋commit 8205b32）；首站 T001 基線 make test（r021）
-- **最近 gate**：boxer-check-tasks r2 PASS → 用戶於 HYPERDRIVE ON 下自動推進；implement 批次圖：T001 →（T002∥T003∥T007）→（T008∥T004）→（T005∥T006）→ T009（human-gated）→ T010→T011→T012→T013
+- **當前階段**：**implement 🏃**——batch 1（T002∥T003∥T007）✅ 整合完畢（r028：merge 5aab9b5/c6e73aa/4436cc0＋簿記 dc8f79b，零衝突）；r029 全套 host 驗證中；T001 基線 GREEN 已立（r021）
+- **最近 gate**：boxer-check-tasks r2 PASS → HYPERDRIVE ON 自動推進；批次圖：T001✅ → batch1✅（整合中）→（T008∥T004）→（T005∥T006）→ T009（human-gated）→ T010→T011→T012→T013
 - **用戶裁決（gate 批准）**：批准 spec 入 plan；F1 取路徑 (a)（anchor 記地圖哈希，零 server 改動）
 
 ## HYPERDRIVE 模式
@@ -64,4 +64,7 @@
 
 - 分支：`006-architecture-context`（before_specify hook 所建；與 spec 目錄編號 005 獨立，feature.json 指向 005 目錄為權威）
 - workflow 工具：running server（9527）workflow root 達不到本倉 → 台賬走 manual shell append，append 後全維度驗證每批執行
+- **台賬綁定腳本**：`.tmp/ledger-bind.sh <run_id> <sessionID> <title> <first_event_id> [stage]`——session 改名＋驗證（重試 3 次）、防重入守衛（已有 id → exit 2）、格式校驗（rNNN/eNNNN/stage 枚舉）、單次 append 防半行、寫後全維度驗證。測試用 `LEDGER_FILE=<copy>` 覆寫路徑無傷演練。v2 加固史見腳本頭注（修復 `10#eNNNN` 算術 bug——兩度復發根因）。**此後一切 session 綁定一律調用此腳本，禁止現編 inline heredoc**
+- 台賬 append（非 bind 類事件）仍走 inline printf＋寫後全維度驗證（同腳本尾段邏輯）
 - 淨化快照：`.tmp/verify-r004/`（boxer 用；收尾隨 .tmp 清理）
+- **never-commit 清單**（untracked，永不入任何 add）：`docs/demo-idea-to-boxer/`、`docs/research-2027-01-01.md`（用戶他會話研究筆記，2027-01-01 17:21 生成）、`screenshots/Screenshot_2026-12-28_20-54-16.png`
