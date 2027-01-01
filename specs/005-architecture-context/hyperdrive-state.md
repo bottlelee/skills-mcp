@@ -2,8 +2,8 @@
 
 ## 當前階段與 gate 狀態
 
-- **當前階段**：**ship ✅ — feature 005-architecture-context 達交付態（closing）**——implement 終驗雙 PASS（r045/r046，blocking=0）→ 文書對賬入庫（fd9189f）→ **ship HEAD 最終容器門綠（r048：1283 passed/8 skipped/0 failed，exit 0，與 r044 基線持平）**。T001–T013 全部 verified；speckit-hyperdrive v25（N_land=25）；地圖 archmap=4cec54348985。Principle I 交付裁決於交付態生效
-- **最近 gate**：rule 20 雙 boxer **雙 PASS → 推進**（兩裁決已記入 anchor：e0221/e0222，含編排器背書）；r047 文書對賬 verified（fd9189f，3 檔 +28/-13，suite 1291）；r048 容器門 PASS（r044 後之交付態重跑，ironclad ship 宣示）
+- **當前階段**：**closed ✅ — feature 005-architecture-context 全案閉環**——retrospective.md 產出（r054，336 行/9 節）；metrics 補賬至 r053（r054 自身會話候下一邊界）；台賬 267 條全維綠。交付鏈：T001–T013 verified → 雙 boxer 終驗雙 PASS（r045/r046）→ 容器門綠 ×4（r040/r044/r048/r053）→ v26 backlog 五項全落地。speckit-hyperdrive live **v26**（N_land 邊界仍 25）；地圖 archmap=4cec54348985
+- **最近 gate**：speckit-summary 產出完備（必填節齊＋Ontology 3 lesson 推送全 succeeded）；三項歷史觀察披露於 retrospective §5.3（append-only 不改寫）
 - **用戶裁決（gate 批准）**：批准 spec 入 plan；F1 取路徑 (a)（anchor 記地圖哈希，零 server 改動）
 
 ## HYPERDRIVE 模式
@@ -45,6 +45,12 @@
 | 終驗 boxer B | r046 | verified（gate=PASS blocking=0；19/19 錨點；機械 12 項全綠） |
 | 文書對賬 | r047 | verified（fd9189f：T008–T013 checkboxes＋N_land 標註两处＋Done-when 6 條收編；suite 1291 passed） |
 | 最終容器門 | r048 | verified（ship HEAD fd9189f：1283/8/0 exit 0，與 r044 基線持平——Principle I 交付態裁決） |
+| metrics 回填 | r049 | verified（9 條 e0246–e0254 全實數零降級；交叉核驗 9/9；per-run stage 循先例維持） |
+| v26 backlog ⑤ | r050 | verified（117ea7d：覆蓋枚舉去重，共用 helper；節點集全同；suite 1291/0） |
+| v26 backlog ①②③ | r051 | verified（9eb920f contract 修復＋v26 apply＋鏡像 2cabd3d——N_land 邊界仍 25） |
+| v26 backlog ④ | r052 | verified（7b5c8d4：README 陳舊行刪除；suite 1291/0） |
+| 最終容器門 ② | r053 | verified（HEAD 7b5c8d4 容器門綠：1283/8/0——tests 重構無回歸） |
+| 覆盤收尾 | r054 | verified（retrospective.md 336 行/9 節；metrics 補賬 3/3；台賬 267 全綠） |
 
 ## 累計 token（已回填 runs，不含 r005/r006 自身）
 
@@ -77,17 +83,15 @@
 
 ## 下一步動作
 
-1. ~~r047 回報核驗~~ Done；~~台賬閉環~~ Done（closing commit 見 git log）
-2. **候用戶裁決**：
-   - **speckit-summary**（＋metrics 回填 r043–r048——closing 為批量邊界）——offer 已呈，候准
-   - **v26 backlog**（5 項非阻塞，可合一提案，見下）——候裁決
-3. **候用戶終端 push**（master ahead origin/main 27：26＋fd9189f；本環境無寫钥匙，~/.ssh/github 為唯讀 deploy key）
-4. Backlog 明細（非阻塞）：① contract §2.1 判定 grep `--format=` 加固（r043）② rule-1 行首錨定澄清（編排器親歷）③ rule-1 字面偵測 regex（r045 F5）④ README `skills/boxer.md` 既有漂移（r045 F4，早於 005）⑤ 覆蓋枚舉跨測試模組重複（r046 F3，代碼面）
+1. ~~全部~~ 訖——feature 全案閉環（retrospective.md 入庫見閉環 commit）
+2. **候用戶終端 push**（ahead 數以 `git rev-list --count origin/main..master` 為準；本環境無寫钥匙，~/.ssh/github 為唯讀 deploy key）
+3. 殘留披露（非阻塞）：r054 自身會話＋本會話（唐三藏）metrics 候下一邊界補賬；retrospective §5.3 三項歷史觀察（e0221 envelope 頂層欄位重複——編排器書寫瑕疵／e0114、e0120 id 空洞／r025 無終態轉換→Action Item A1）——append-only 不改寫，候後續 feature 或覆盤處置
 
 ## 環境注記
 
 - 分支：現 **master**（006-architecture-context 經 432af55 --no-ff merge 入 master，分支保留作血統；feature 工作其後續於 master：f137daf 等）。spec 目錄編號 005 與分支名 006 獨立，feature.json 指向 005 目錄為權威
-- **skill 狀態**：speckit-hyperdrive live **v25**（N_land=25）——其後每次 dispatch 皆 SC-004 活 population 成員；rule 1 要求注入前跑內容前置條件（**行首錨定**匹配）、錨記 `archmap=<12-hex>` token（summary 末元素）、注入地圖全文
+- **skill 狀態**：speckit-hyperdrive live **v26**（backlog ①②③ 落地：rule 1 行首錨定澄清＋regex aid；rule 7 --format= 修復）；**N_land 邊界仍 25**（規則自 v25 生效，v26 為文本精進）——其後每次 dispatch 皆 SC-004 活 population 成員；rule 1 要求注入前跑內容前置條件（**行首錨定**匹配，v26 已明文）、錨記 `archmap=<12-hex>` token（summary 末元素）、注入地圖全文
+- **subagent 報告紀律**（2027-01-02 用戶准令）：八尊 agent 定義（~/.config/opencode/agents/）已加「報告紀律」一節——結論先行、留數刪文、裁決附可復驗錨點；唐三藏自身不加。dispatch prompt 亦同步釘入
 - workflow 工具：running server（9527）workflow root 達不到本倉 → 台賬走 manual shell append，append 後全維度驗證每批執行
 - **台賬綁定腳本**：canonical 版 `skills/scripts/ledger-bind.sh`（倉庫持久，eeb319d 入庫）——session 改名＋驗證（重試 3 次）、防重入守衛（已有 id → exit 2）、格式校驗（rNNN/eNNNN/stage 枚舉 → exit 3）、單次 append 防半行、寫後全維度驗證。用法：`LEDGER_FILE=<events.jsonl> ledger-bind.sh <run_id> <sessionID> <title> <first_event_id> [stage]`。**並為 `speckit-hyperdrive-ledger` 技能 v7 之附件腳本**（2027-01-01 用戶裁決嵌入技能：僅 skills MCP 接入的 agent 載入技能即可落地——每項目落地一次至 `<workdir>/.tmp/ledger-bind.sh`、按路徑複用，跨項目共享由技能承載）。**一切 session 綁定一律調用此腳本，禁止現編 inline heredoc**（v1 修復 `10#eNNNN` 算術 bug——兩度復發根因；v3 通用化：LEDGER_FILE 必填／LEDGER_PY 可覆寫）
 - 台賬 append（非 bind 類事件）仍走 inline printf＋寫後全維度驗證（同腳本尾段邏輯）
