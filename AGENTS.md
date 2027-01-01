@@ -13,6 +13,10 @@ The product contract — env vars, tool/resource surface, storage layout, projec
 tree — lives in **README.md**. Read it instead of guessing; this file only covers
 how to work here safely.
 
+System-level context — component responsibilities, boundary rules, and existing
+reusable infrastructure — lives in **ARCHITECTURE.md**, the living architecture
+map; consult it before designing, so work reuses rather than rebuilds.
+
 ## Commands
 
 - Install for dev: `pip install -e ".[test]"` (into `.venv`).
