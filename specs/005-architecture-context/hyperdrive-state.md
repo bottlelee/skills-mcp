@@ -64,7 +64,7 @@
 
 - 分支：`006-architecture-context`（before_specify hook 所建；與 spec 目錄編號 005 獨立，feature.json 指向 005 目錄為權威）
 - workflow 工具：running server（9527）workflow root 達不到本倉 → 台賬走 manual shell append，append 後全維度驗證每批執行
-- **台賬綁定腳本**：`.tmp/ledger-bind.sh <run_id> <sessionID> <title> <first_event_id> [stage]`——session 改名＋驗證（重試 3 次）、防重入守衛（已有 id → exit 2）、格式校驗（rNNN/eNNNN/stage 枚舉）、單次 append 防半行、寫後全維度驗證。測試用 `LEDGER_FILE=<copy>` 覆寫路徑無傷演練。v2 加固史見腳本頭注（修復 `10#eNNNN` 算術 bug——兩度復發根因）。**此後一切 session 綁定一律調用此腳本，禁止現編 inline heredoc**
+- **台賬綁定腳本**：canonical 版 `skills/scripts/ledger-bind.sh`（倉庫持久，eeb319d 入庫）——session 改名＋驗證（重試 3 次）、防重入守衛（已有 id → exit 2）、格式校驗（rNNN/eNNNN/stage 枚舉 → exit 3）、單次 append 防半行、寫後全維度驗證。用法：`LEDGER_FILE=<events.jsonl> ledger-bind.sh <run_id> <sessionID> <title> <first_event_id> [stage]`。**並為 `speckit-hyperdrive-ledger` 技能 v7 之附件腳本**（2027-01-01 用戶裁決嵌入技能：僅 skills MCP 接入的 agent 載入技能即可落地——每項目落地一次至 `<workdir>/.tmp/ledger-bind.sh`、按路徑複用，跨項目共享由技能承載）。**一切 session 綁定一律調用此腳本，禁止現編 inline heredoc**（v1 修復 `10#eNNNN` 算術 bug——兩度復發根因；v3 通用化：LEDGER_FILE 必填／LEDGER_PY 可覆寫）
 - 台賬 append（非 bind 類事件）仍走 inline printf＋寫後全維度驗證（同腳本尾段邏輯）
 - 淨化快照：`.tmp/verify-r004/`（boxer 用；收尾隨 .tmp 清理）
 - **never-commit 清單**（untracked，永不入任何 add）：`docs/demo-idea-to-boxer/`、`docs/research-2027-01-01.md`（用戶他會話研究筆記，2027-01-01 17:21 生成）、`screenshots/Screenshot_2026-12-28_20-54-16.png`
