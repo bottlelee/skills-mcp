@@ -70,6 +70,8 @@ both rules) and at least one dispatch has been recorded. The audit population is
 returned by the `apply_skill_change` response that landed the rule — **expected 25** at authoring
 time; replace `25` below with the verified actual value before trusting a result:
 
+Verified: N_land = 25 (apply response actual; mirror frontmatter version: 25).
+
 ```bash
 # 1. coverage — denominator and numerator, SAME boundary filter (contract §3):
 jq -r 'select(.type=="run_dispatched"
@@ -174,13 +176,19 @@ caps stays reviewer-owned (map contract §5).
 
 ## Done-when checklist
 
-- [ ] Q1 green (`make test`) — gate ships the check.
-- [ ] Q3/Q4/Q5 each produce a named red and recover to green — drift detection works, fail-closed.
-- [ ] Q6 counts equal under the landing-boundary filter (N_land verified against the apply
+- [x] Q1 green (`make test`) — gate ships the check.
+  - r044：容器門 1283 passed/8 skipped/0 failed，EXIT=0（兩次獨立運行）
+- [x] Q3/Q4/Q5 each produce a named red and recover to green — drift detection works, fail-closed.
+  - r044：三樁具名紅→綠重跑（Q4 恢復後 map hash 4cec54348985）
+- [x] Q6 counts equal under the landing-boundary filter (N_land verified against the apply
       response) + hash matches + token matrix passes — injection auditable (SC-004).
-- [ ] Q7 aborts fail-closed for all three cases (missing / empty / garbage content) — no degraded
+  - r043：分母 1/分子 1（N_land=25 經 apply 實回核驗），token matrix 9/9（r045 獨立重跑）
+- [x] Q7 aborts fail-closed for all three cases (missing / empty / garbage content) — no degraded
       dispatch; precondition named.
-- [ ] Q8 same-commit map update observed on a structural commit — SC-005 add/remove class, ADR
+  - r043：五樁 abort 實燒實錄（missing/empty/junk/壞分隔/無數據行），皆 fail-closed
+- [x] Q8 same-commit map update observed on a structural commit — SC-005 add/remove class, ADR
       query; synthetic deletion scenario flags the un-updated delete commit.
-- [ ] Q9 caps + heading assertion pass — SC-006 verified (single file, ≤300 lines, ≤3000 words,
+  - r043 T011：合成刪除 C2 被標記（D 行＋grep FAIL→違規），positive control 通過
+- [x] Q9 caps + heading assertion pass — SC-006 verified (single file, ≤300 lines, ≤3000 words,
       exactly the four `##` sections); re-run after any map edit.
+  - r044＋r045/r046：1 檔/103 行/1431 詞/4 標題依序/無外部平台

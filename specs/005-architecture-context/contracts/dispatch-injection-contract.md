@@ -123,6 +123,7 @@ machine-readable landing boundary**, and **both counts apply the same filter**.
   stage verifies the **actual** returned value and writes it into the shipped commands (contract +
   quickstart). The live rule text carries the **mechanism**; the concrete number lives in the repo
   artifacts, which the implement stage finalizes after apply.
+  Verified: N_land = 25 (apply response actual; mirror frontmatter version: 25).
 - **Population** := `run_dispatched` events whose `skill_version` parses as
   `speckit-hyperdrive@N` with `N ≥ N_land` — **numeric** comparison of the `@`-suffix (robust to
   digit-width growth; never compare version strings lexicographically).
