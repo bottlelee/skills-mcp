@@ -22,7 +22,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # App sources (editable install so `python -m mcp_skills` resolves).
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md ARCHITECTURE.md ./
 COPY src/ ./src/
 COPY templates/ ./templates/
 
