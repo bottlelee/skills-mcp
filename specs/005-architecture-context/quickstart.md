@@ -129,7 +129,7 @@ git log -M --diff-filter=ADR --name-status --format='COMMIT %H %s' -- 'src/mcp_s
   /^[AD]\t/    { if ($2 ~ /\.py$/) print commit " || " $0; next }
   /^R[0-9]+\t/ { if ($2 ~ /\.py$/ || $3 ~ /\.py$/) print commit " || " $0 }
 '
-git show --stat <sha> | grep ARCHITECTURE.md                                # same-commit map update
+git show --stat --format= <sha> | grep ARCHITECTURE.md                      # same-commit map update
 ```
 
 (`--diff-filter=AR` alone was the r009 finding: rename does not include deletion, so a delete-only

@@ -37,7 +37,8 @@ git log -M --diff-filter=ADR --name-status --format='COMMIT %H %s' -- 'src/mcp_s
   /^R[0-9]+\t/ { if ($2 ~ /\.py$/ || $3 ~ /\.py$/) print commit " || " $0 }
 '
 # for each listed commit SHA, the map must be in the same commit:
-git show --stat <sha> | grep -q 'ARCHITECTURE.md'
+# (`--format=` strips the commit-message header — message-insensitive verdict; r043 fix)
+git show --stat --format= <sha> | grep -q 'ARCHITECTURE.md'
 ```
 
 **Coverage-set filter (normative)**: the pathspec confines output to `src/mcp_skills/`; within it,
@@ -69,7 +70,7 @@ stage must prove the query catches *deletions* (the hole `AR` left):
    commit C1 (a compliant pair), then delete the probe module in commit C2 **without** touching
    `ARCHITECTURE.md`.
 2. Run the §2.1 query: C2 **must** appear in the structural listing (a `D` line), and
-   `git show --stat C2 | grep ARCHITECTURE.md` **must fail** ⇒ flagged as a violation.
+   `git show --stat --format= C2 | grep ARCHITECTURE.md` **must fail** ⇒ flagged as a violation.
 3. Positive control: repeat the deletion with the map row removed in the same commit ⇒ commit is
    listed and the grep passes.
 4. Delete the scratch branch. If step 2 fails to flag, the audit is broken — stop, do not land.
