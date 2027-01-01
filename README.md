@@ -296,4 +296,11 @@ src/mcp_skills/
     index.py          # index generation + eviction classification
     diff.py           # unified diff
     lock.py           # flock + atomic writes (local backend)
+  workflow/
+    contract.py       # pure workflow contract core
+    fold.py           # fold replay + aggregation over ledger lines
+    gate.py           # canonical gate-verdict parser
+    ledger.py         # LedgerIO — flock-serialized ledger registration
+    paths.py          # workflow-root canonicalization + containment
+    service.py        # WorkflowService: tool-facing workflow surface
 ```
