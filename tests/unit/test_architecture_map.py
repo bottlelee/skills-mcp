@@ -58,11 +58,15 @@ Runs inside the ``make test`` container gate automatically (repo-root file +
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
 import pytest
+
+# Shared coverage-set enumeration — contract §2's ONE implementation (r046
+# finding F3 dedup, r050; the module-local copy that had drifted apart from
+# test_layout_consistency.py's exclusion rule is gone).
+from tests.unit._coverage_enum import enumerate_coverage_set
 
 # Repo root (container: /app; host: worktree root). Same convention as the
 # other repo-file tests (test_retention_doc_surfaces.py, test_governance_limitation_docs.py).
@@ -81,45 +85,19 @@ REQUIRED_SECTIONS = [
 ]
 
 # --- tree-side facts (layout-consistency-contract §2; data-model §1.4) -------
+# (the anchor constant SRC_ROOT_REL now lives in tests/unit/_coverage_enum.py —
+# r046 F3 dedup; nothing below needs it directly any more)
 
-SRC_ROOT_REL = "src/mcp_skills"
 SHIP_CARDINALITY = 21  # research E4 — pinned; unchanged by the r010 F4 fix
 WORKFLOW_PREFIX = "src/mcp_skills/workflow"
 
 
 # ---------------------------------------------------------------------------
 # Coverage-set enumeration (layout-consistency-contract §2 — single source of
-# truth; data-model §1.4). Implemented here for T002's acceptance baseline;
-# T004's check module owns the one canonical implementation for Check A/B.
+# truth; data-model §1.4): imported from the shared helper, the ONE
+# implementation of contract §2 (r046 finding F3 dedup, r050 — see
+# tests/unit/_coverage_enum.py).
 # ---------------------------------------------------------------------------
-
-
-def enumerate_coverage_set() -> set[str]:
-    """Pinned coverage set, canonical keys (layout contract §2):
-
-    * every ``*.py`` at any depth under ``src/mcp_skills/`` EXCEPT basename
-      ``__init__.py`` → key = repo-relative path as spelled, NO trailing slash;
-    * every directory at any depth THAT CONTAINS ``__init__.py`` → key =
-      directory path + exactly ONE trailing ``/`` (the root ``src/mcp_skills/``
-      itself is the enumeration anchor, not an entry);
-    * ``__pycache__/``, ``*.pyc``, fixtures/caches excluded; no recursion
-      outside the root.
-    """
-    root = REPO / SRC_ROOT_REL
-    if not root.is_dir():
-        pytest.fail(f"coverage-set anchor missing: {root} is not a directory")
-    keys: set[str] = set()
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
-        cur = Path(dirpath)
-        rel = cur.relative_to(REPO).as_posix()
-        # Package entry: directory containing __init__.py (root anchor excluded).
-        if rel != SRC_ROOT_REL and (cur / "__init__.py").is_file():
-            keys.add(rel + "/")
-        for name in sorted(filenames):
-            if name.endswith(".py") and name != "__init__.py":
-                keys.add((cur / name).relative_to(REPO).as_posix())
-    return keys
 
 
 # ---------------------------------------------------------------------------

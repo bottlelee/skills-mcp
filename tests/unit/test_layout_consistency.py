@@ -65,6 +65,12 @@ from pathlib import Path
 
 import pytest
 
+# Shared tree-side facts — contract §2's ONE enumeration implementation
+# (r046 finding F3 dedup, r050; the module-local copies in BOTH this module
+# and test_architecture_map.py, whose exclusion rules had drifted apart, are
+# gone — see tests/unit/_coverage_enum.py).
+from tests.unit._coverage_enum import enumerate_coverage_set, prune_excluded
+
 # Repo root (container: /app; host: worktree root). Same convention as the
 # other repo-file tests (test_architecture_map.py, test_retention_doc_surfaces.py).
 REPO = Path(__file__).resolve().parents[2]
@@ -90,50 +96,12 @@ GLYPH_CHARS = frozenset(" \t├└│─")
 
 
 # ---------------------------------------------------------------------------
-# Tree-side facts (data-model §1.4; contract §2) — the ONE enumeration.
+# Tree-side facts (data-model §1.4; contract §2). The coverage-set enumeration
+# and its exclusion pruning are the shared helper's — contract §2's ONE
+# implementation (r046 finding F3 dedup, r050: tests/unit/_coverage_enum.py);
+# only the raw file/dir facts used for kind-classification (contract §2 rule 3:
+# kind comes from the tree) remain local.
 # ---------------------------------------------------------------------------
-
-
-def _pruned(dirnames: list[str]) -> list[str]:
-    """In-place prune of caches: ``__pycache__/`` and dot-directories
-    (contract §2: exclude ``__pycache__/``, ``*.pyc``, fixtures/caches of any
-    kind). ``*.pyc`` never matches the ``*.py`` filter anyway."""
-    dirnames[:] = sorted(d for d in dirnames if d != "__pycache__" and not d.startswith("."))
-    return dirnames
-
-
-def enumerate_coverage_set() -> set[str]:
-    """The pinned coverage set, canonical keys (data-model §1.4; contract §2).
-
-    * every ``*.py`` at any depth under ``src/mcp_skills/`` EXCEPT basename
-      ``__init__.py`` → canonical key = repo-relative path as spelled, NO
-      trailing slash;
-    * every directory at any depth THAT CONTAINS ``__init__.py`` → canonical
-      key = directory path + exactly ONE trailing ``/`` (a directory WITHOUT
-      ``__init__.py`` is not a package and yields no entry); the anchor
-      ``src/mcp_skills/`` itself is the enumeration anchor, not an entry;
-    * ``__pycache__/``, ``*.pyc``, caches excluded; no recursion outside root.
-
-    Fails closed (names the reason) if the anchor is missing — never skips.
-    """
-    root = REPO / SRC_ROOT_REL
-    if not root.is_dir():
-        pytest.fail(
-            f"coverage-set anchor missing: {SRC_ROOT_REL}/ is not a directory "
-            f"under {REPO} — the layout check cannot run (fail closed)"
-        )
-    keys: set[str] = set()
-    for dirpath, dirnames, filenames in os.walk(root):
-        _pruned(dirnames)
-        cur = Path(dirpath)
-        rel = cur.relative_to(REPO).as_posix()
-        # Package entry: directory containing __init__.py (root anchor excluded).
-        if rel != SRC_ROOT_REL and (cur / "__init__.py").is_file():
-            keys.add(rel + "/")
-        for name in filenames:
-            if name.endswith(".py") and name != "__init__.py":
-                keys.add((cur / name).relative_to(REPO).as_posix())
-    return keys
 
 
 def _tree_facts() -> tuple[set[str], set[str]]:
@@ -153,7 +121,7 @@ def _tree_facts() -> tuple[set[str], set[str]]:
     files: set[str] = set()
     dirs: set[str] = set()
     for dirpath, dirnames, filenames in os.walk(root):
-        _pruned(dirnames)
+        prune_excluded(dirnames)
         for name in filenames:
             files.add((Path(dirpath) / name).relative_to(REPO).as_posix())
         for d in dirnames:
