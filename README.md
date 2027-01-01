@@ -276,7 +276,6 @@ Dockerfile            # podman build (make test gate)
 Makefile              # make test / run / shell / build
 README.md
 templates/skill.md    # skills://template
-skills/boxer.md       # seed skill
 tests/
   unit/               # store / validation / diff / merge (dual-backend parametrized)
   integration/        # propose/apply loop, runs, capacity (dual-backend)
