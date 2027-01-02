@@ -254,11 +254,15 @@ audit     (ts, op, action, proposal_id, scope, skill_id, new_version, reason, se
 
 - `MCP_SKILLS_MAX_SKILLS_PER_SCOPE`（默認 **50**，`0` = 不限），**每 scope 獨立計數**：global active ≤ cap、project active ≤ cap。
 - 計數對象 = 該 scope 的 **active** skill（歸檔已軟刪，不佔額度）。
-- 強制點（雙層）：
-  - `propose_skill_change`：action ∈ {`create`, `restore`}（目標 = `scope`）或 `move`（目標 = `target_scope`）時，active 數 ≥ cap → 拒絕，錯誤碼 **`CAP_REACHED`**（不產生提案）。
-  - `apply_skill_change`：寫入前複查（authoritative）。防競態：49/50 時可同時存在多個 pending create 提案（propose 只查 active 數、**不**計 pending 數），apply 串行決定——被擋的提案**維持 pending**（內容未變、非 stale），該 scope 淘汰一個 skill 後舊提案可直接 apply，不需重新 propose。
+- 強制點（雙層：`propose_skill_change` 時 active 數 ≥ cap 即拒絕；`apply_skill_change` 寫入前複查——authoritative）與撞頂行為：
+
+| action | 計數 scope | 強制點 | 撞頂行為 |
+|---|---|---|---|
+| `create` / `restore` | 目標 `scope` 的 active 數（restore = 還原目的地） | propose 拒絕 + apply 前複查（authoritative） | **`CAP_REACHED`**，不產生提案 |
+| `move` | 目標 `target_scope`（源 scope 自動釋放一額） | 同上 | 同上 |
+| pending 提案 | **不計入** cap（propose 只查 active 數、**不**計 pending 數——49/50 時可同時存在多個 pending create 提案） | apply 串行決定 | 被擋提案**維持 pending**（內容未變、非 stale），該 scope 淘汰一個 skill 後舊提案可直接 apply，不需重新 propose |
+
 - 已超額的既有庫不批量淘汰；上限只擋新增，由 agent + 用戶漸進修剪。
-- `move` 只查目標 scope（源 scope 自動釋放一額）；`restore` 查 `scope` 參數（還原目的地）。
 
 **質量信號（server 端確定性計算，只出證據）**
 
@@ -280,16 +284,15 @@ audit     (ts, op, action, proposal_id, scope, skill_id, new_version, reason, se
 
 **淘汰流程（agent 判斷、用戶同意；server 絕不自動歸檔）**
 
-```
-CAP_REACHED（或 index 顯示 ≥90% 壓力）
-  ├─ ① 優先合併：create 的 merge_candidates 有 duplicate/subcase
-  │    → 改 update 既有 skill 或向用戶提合併建議（不佔新額度）
-  └─ ② 確需新建：從候選選一個（never_run / stale 優先；清單是證據非判決，
-       也可選清單外 skill，或反饋「候選都該留」由用戶決定）
-       → propose_skill_change(action=delete)
-       → 向用戶完整展示 diff（全文刪除）+ 淘汰理由
-       → apply_skill_change（歸檔軟刪，可 restore；同一兩段式 + client approval）
-       → 重新 propose create
+```mermaid
+flowchart TD
+    TRIG["CAP_REACHED（或 index 顯示 ≥90% 壓力）"] --> Q1{"create 的 merge_candidates 有 duplicate/subcase?"}
+    Q1 -->|是| MERGE["① 優先合併：改 update 既有 skill 或向用戶提合併建議（不佔新額度）"]
+    Q1 -->|否| PICK["② 確需新建：從候選選一個（never_run / stale 優先；清單是證據非判決，也可選清單外 skill，或反饋「候選都該留」由用戶決定）"]
+    PICK --> P1["propose_skill_change(action=delete)"]
+    P1 --> P2["向用戶完整展示 diff（全文刪除）+ 淘汰理由"]
+    P2 --> P3["apply_skill_change（歸檔軟刪，可 restore；同一兩段式 + client approval）"]
+    P3 --> P4["重新 propose create"]
 ```
 
 **歸檔保留（歸檔側的數量治理）**

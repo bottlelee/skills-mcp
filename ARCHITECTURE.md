@@ -11,17 +11,33 @@ repository and the same commits as the code it describes (FR-001/FR-009). The
 ## Overview
 
 mcp-skills is a reusable procedural-knowledge (SOP) library exposed as a single
-MCP server: one FastMCP application (`src/mcp_skills/server.py`) over two
-interchangeable storage backends — `local` (git-friendly on-disk layout) and
-`sqlite` (single WAL file) — selected by configuration, and served over stdio plus
-HTTP (SSE and Streamable HTTP endpoints). As a system it owns the closed SOP loop
-(discover → load → execute → review → evolve) as a disciplined store, not an
-autonomous editor: every mutation goes through a two-phase
-propose → user-consent → apply flow, the index is auto-generated and never
-hand-maintained, capacity is evidence-not-verdict, and a workflow-ledger surface
-records run events against feature ledgers. Delivery is gated by `make test`
-(container verdict, Constitution Principle I); this document ships with the code
-and is versioned in the same git history as it.
+MCP server: one FastMCP application over two interchangeable storage backends,
+selected by configuration.
+
+```mermaid
+flowchart TB
+    subgraph transport["Transport"]
+        STDIO["stdio"]
+        HTTP["HTTP: SSE + Streamable HTTP endpoints"]
+    end
+    subgraph app["FastMCP app — src/mcp_skills/server.py"]
+        SVC["service.py — two-phase propose/apply orchestration"]
+        WF["workflow/ — ledger: records run events against feature ledgers"]
+    end
+    subgraph store["store/ — make_backend(config)"]
+        LOCAL["local: git-friendly on-disk layout"]
+        SQLITE["sqlite: single WAL file"]
+    end
+    STDIO --> app
+    HTTP --> app
+    app --> SVC --> store
+```
+
+| Principle | Content |
+|---|---|
+| Closed SOP loop | Owns discover → load → execute → review → evolve as a disciplined store, not an autonomous editor |
+| Every write | Two-phase propose → user-consent → apply; the index is auto-generated and never hand-maintained; capacity is evidence-not-verdict |
+| Delivery & versioning | Gated by `make test` (container verdict, Constitution Principle I); this document ships with the code, versioned in the same git history |
 
 ## Components
 
