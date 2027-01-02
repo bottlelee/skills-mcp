@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>005-architecture-context · 交付摘要</title>
+<style>
+  :root {
+    --ink: #1f2933;
+    --ink-soft: #52606d;
+    --line: #d9e0e7;
+    --bg: #fbfcfd;
+    --card: #ffffff;
+    --accent: #2b5f8a;
+    --ok: #1e7d43;
+    --warn: #9a6b00;
+    --bad: #a12c2c;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+  }
+  .page { max-width: 960px; margin: 0 auto; padding: 32px 24px 48px; }
+  header.masthead {
+    border-bottom: 3px solid var(--accent);
+    padding-bottom: 16px;
+    margin-bottom: 28px;
+  }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: .01em; }
+  .subtitle { color: var(--ink-soft); font-size: 14px; margin: 0; }
+  .badge {
+    display: inline-block; padding: 2px 10px; border-radius: 3px;
+    font-size: 13px; font-weight: 600; vertical-align: middle;
+  }
+  .badge-ok { background: #e3f3e9; color: var(--ok); border: 1px solid #b7dfc5; }
+  .badge-warn { background: #fdf3dc; color: var(--warn); border: 1px solid #ecd9a6; }
+  .badge-bad { background: #fbe7e7; color: var(--bad); border: 1px solid #eec2c2; }
+  .badge-neutral { background: #eef2f6; color: var(--ink-soft); border: 1px solid var(--line); }
+  h2 {
+    font-size: 19px; margin: 36px 0 12px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--line); color: var(--accent);
+  }
+  h3 { font-size: 16px; margin: 20px 0 8px; }
+  p { margin: 8px 0; }
+  table {
+    border-collapse: collapse; width: 100%; margin: 12px 0;
+    font-size: 13.5px; background: var(--card);
+  }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f0f4f8; font-weight: 600; white-space: nowrap; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code, .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; font-size: 12.5px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+  .card {
+    flex: 1 1 150px; min-width: 140px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px;
+  }
+  .card .k { font-size: 24px; font-weight: 700; color: var(--accent); line-height: 1.2; }
+  .card .l { font-size: 12.5px; color: var(--ink-soft); margin-top: 4px; }
+  .callout {
+    border-left: 4px solid var(--accent); background: #eef4f9;
+    padding: 10px 14px; margin: 12px 0; border-radius: 0 4px 4px 0;
+  }
+  .timeline { list-style: none; margin: 12px 0; padding: 0; border-left: 2px solid var(--line); }
+  .timeline > li { position: relative; padding: 0 0 14px 20px; margin: 0; }
+  .timeline > li::before {
+    content: ""; position: absolute; left: -6px; top: 6px;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent); border: 2px solid var(--bg);
+  }
+  .timeline > li.t-fail::before { background: var(--bad); }
+  .timeline > li.t-warn::before { background: var(--warn); }
+  .timeline > li.t-ok::before { background: var(--ok); }
+  .timeline .t-title { font-weight: 600; }
+  .timeline .t-meta { color: var(--ink-soft); font-size: 13px; }
+  ul.plain { margin: 8px 0; padding-left: 22px; }
+  ul.plain li { margin: 4px 0; }
+  footer {
+    margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--line);
+    color: var(--ink-soft); font-size: 12.5px;
+  }
+  @media print {
+    body { background: #fff; font-size: 12px; }
+    .page { max-width: none; padding: 0; }
+    h2 { page-break-after: avoid; }
+    table, .card, .callout { page-break-inside: avoid; }
+    .timeline > li { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="masthead">
+  <h1>Feature 005-architecture-context · 交付摘要 <span class="badge badge-ok">closed ✅</span></h1>
+  <p class="subtitle">Living Architecture Context — 活架構地圖 · dispatch 注入 · drift 雙防線 ｜ retrospective.md 之展示視圖 ｜ HEAD 77493da</p>
+</header>
+
+<!-- ============ 1. 概覽 ============ -->
+<h2>1 · 概覽</h2>
+<p><strong>交付狀態</strong>：<span class="badge badge-ok">closed ✅</span>　全案閉環——T001–T013 全 verified → 雙 boxer 終驗雙 PASS → 容器門綠 → retrospective 產出 → 殘留清理全決。</p>
+<p><strong>一句話成果</strong>：交付 living architecture map（ARCHITECTURE.md，覆蓋集 21 組件）＋ speckit-hyperdrive 注入／commit 紀律（live v25→v26，N_land=25）＋ README↔樹／注入刪除之雙漂移防線。</p>
+<div class="cards">
+  <div class="card"><div class="k">55</div><div class="l">runs（r001–r055）</div></div>
+  <div class="card"><div class="k">273</div><div class="l">events（至 e0275）</div></div>
+  <div class="card"><div class="k">×4</div><div class="l">容器門綠（r040/r044/r048/r053）</div></div>
+  <div class="card"><div class="k">雙 PASS</div><div class="l">終驗雙 boxer（r045/r046）</div></div>
+  <div class="card"><div class="k">T001–T013</div><div class="l">任務全 verified（內容級返工 0）</div></div>
+  <div class="card"><div class="k">FR×13＋SC×6</div><div class="l">需求全覆蓋（19/19 錨點）</div></div>
+</div>
+
+<!-- ============ 2. 交付物清單 ============ -->
+<h2>2 · 交付物清單</h2>
+<table>
+  <tr><th style="width:26%">交付物</th><th>規格與證據</th></tr>
+  <tr>
+    <td><strong>ARCHITECTURE.md</strong>（living architecture map）</td>
+    <td>103 行／1,431 詞／4 節依序／覆蓋集 21 組件（職責＋邊界＋可 reuse 基礎設施清單）；單檔 container 級、無外部平台；<code>archmap=4cec54348985</code>；Q9 形狀檢查 5/5。</td>
+  </tr>
+  <tr>
+    <td><strong>speckit-hyperdrive 規則 landed</strong></td>
+    <td>live <strong>v26</strong>（rule 1 行首錨定注入＋錨記 token；rule 7 commit 紀律＋<code>--format=</code> 修復）；<strong>N_land 邊界 25</strong>（規則自 v25 生效，v26 為文本精進）；兩段式 propose→apply（FR-011／Principle II）。</td>
+  </tr>
+  <tr>
+    <td><strong>Check A／B 雙漂移防線</strong></td>
+    <td>Check A：README Project layout ↔ 源樹一致性測試（tests/unit/test_layout_consistency.py，入容器門）；Check B：src 結構變更 commit 同 commit 更新地圖之紀律稽核（git 歷史審計）。</td>
+  </tr>
+  <tr>
+    <td><strong>四 contracts</strong></td>
+    <td><code>architecture-map-contract</code>（FR-001..005／SC-001／SC-006）、<code>layout-consistency-contract</code>（FR-006..008／SC-002/003）、<code>commit-discipline-contract</code>（FR-009／SC-005）、<code>dispatch-injection-contract</code>（FR-010／SC-004）。</td>
+  </tr>
+  <tr>
+    <td><strong>retrospective.md</strong></td>
+    <td>336 行／9 節覆盤（r054）：效率、OQ、四源歸因、strike 史、Action Items A1–A6、Ontology 3 lesson 推送全 succeeded。</td>
+  </tr>
+  <tr>
+    <td><strong>tests</strong></td>
+    <td>host suite <strong>1,291 passed</strong>；容器門 <strong>1,283 passed／8 skipped／0 failed</strong>（×4 全綠）。</td>
+  </tr>
+</table>
+
+<!-- ============ 3. 需求覆蓋 ============ -->
+<h2>3 · 需求覆蓋（FR-001..013 ／ SC-001..006）</h2>
+<table>
+  <tr><th style="width:9%">編號</th><th style="width:41%">一句話需求</th><th>證據錨點</th></tr>
+  <tr><td>FR-001</td><td>單一活架構產物與代碼同倉、同 git 歷史版本化</td><td>ARCHITECTURE.md 入庫（T002 r026，ebf445a 起隨代碼版本化）</td></tr>
+  <tr><td>FR-002</td><td>container 級逐組件職責描述，一組件一條目、無多層建模</td><td>覆蓋集 21≡21 雙向核對（r046 終驗 B）</td></tr>
+  <tr><td>FR-003</td><td>每組件邊界規則：擁有／不擁有／依賴方向</td><td>地圖條目邊界聲明；r045 M 項機械檢查全綠</td></tr>
+  <tr><td>FR-004</td><td>既有可 reuse 基礎設施清單</td><td>地圖 infrastructure 節；r046 覆蓋核對</td></tr>
+  <tr><td>FR-005</td><td>從 AGENTS.md 入口可發現</td><td>T003 pointer 測試（r023/r027 segA/segB）</td></tr>
+  <tr><td>FR-006</td><td>自動檢查 README layout ↔ 源樹，不一致即紅</td><td>test_layout_consistency.py（T004 r033/r034 對抗驗證 F-0..F-5 實測）</td></tr>
+  <tr><td>FR-007</td><td>檢查納入容器交付門（make test，Principle I）</td><td>容器門 ×4 綠（r040/r044/r048/r053）</td></tr>
+  <tr><td>FR-008</td><td>檢查出貨即通過，既有漂移（workflow/ 包）不寬恕</td><td>T005 README 漂移修復（r037，57ef637）；r044 紅綠恢復 Q3/Q4/Q5</td></tr>
+  <tr><td>FR-009</td><td>改 src 結構之 commit 須同 commit 更新地圖</td><td>commit-discipline-contract ＋ hyperdrive rule 7（T009 r041 landed v25）</td></tr>
+  <tr><td>FR-010</td><td>dispatch 必帶地圖＋憲法；地圖不可讀即 fail-closed</td><td>dispatch-injection-contract；T011/T012 r043（SC-005 合成刪除 C2 被標記＋Q7 五樁 abort 實燒實錄）</td></tr>
+  <tr><td>FR-011</td><td>skill 改動走兩段式 propose→apply，禁直改 live store</td><td>T009 r041 human-gated 兩段式 v24→v25；r051 v26 同流程（9eb920f）</td></tr>
+  <tr><td>FR-012</td><td>不改 Spec Kit 官方資產</td><td>T013 r044 四敏感路徑 diff＝0</td></tr>
+  <tr><td>FR-013</td><td>不引入外部架構平台、不做 C4 多層建模</td><td>Q9 檢查「無外部平台」；單檔 container 級（r045/r046）</td></tr>
+  <tr><td>SC-001</td><td>源樹組件 100% 入圖（職責＋邊界）</td><td>覆蓋集 21≡21（r046）；jq 矩陣 9/9（r032/r045 獨立重跑）</td></tr>
+  <tr><td>SC-002</td><td>任何 seeded 不一致必被門捕獲且點名條目</td><td>合成刪除 C2 被 Check A 標記（r043）；紅綠恢復實測（r044）</td></tr>
+  <tr><td>SC-003</td><td>交付態零漂移；既有 workflow/ 漂移出貨即解且不復發</td><td>r048 容器門綠（ship HEAD fd9189f）</td></tr>
+  <tr><td>SC-004</td><td>100% dispatch 帶地圖＋憲法，可審計；不可讀零 dispatch</td><td>anchor <code>archmap=4cec54348985</code> 審計查詢法（OQ-001 路 (a)）；r045/r046 實測有效</td></tr>
+  <tr><td>SC-005</td><td>結構變更 commit 100% 同 commit 帶地圖更新</td><td>Check B 紀律稽核；Q7 五樁 abort（r043，OQ-002 閉環）</td></tr>
+  <tr><td>SC-006</td><td>單文件十分鐘可讀、無多層圖</td><td>Q9：1 檔／103 行／1,431 詞／4 標題依序</td></tr>
+</table>
+
+<!-- ============ 4. Gate 歷程時間線 ============ -->
+<h2>4 · Gate 歷程時間線</h2>
+<ul class="timeline">
+  <li class="t-ok"><span class="t-title">precheck</span> <span class="t-meta">r001 · verified（4/4 pass）</span></li>
+  <li class="t-ok"><span class="t-title">specify</span> <span class="t-meta">r002 · gate <span class="badge badge-ok">PASS</span>（boxer-check r004；OQ-001 用戶裁決路 (a)）</span></li>
+  <li class="t-fail"><span class="t-title">plan</span> <span class="t-meta">r1 r007 <span class="badge badge-bad">FAIL</span> → triage r009（plan-drift×6 全首現）→ rework r010 → r2 <span class="badge badge-ok">PASS</span>（boxer r011 blocking=0）</span></li>
+  <li class="t-fail"><span class="t-title">tasks</span> <span class="t-meta">r1 r014 <span class="badge badge-bad">FAIL</span> → triage r016（task-defect×6，含 OQ-002 fallback 否決）→ rework r017 → r2 <span class="badge badge-ok">PASS</span>（boxer r018）</span></li>
+  <li class="t-ok"><span class="t-title">implement · T001 基線</span> <span class="t-meta">r021 · make test GREEN（phase-fallback 理由記錄於 anchor）</span></li>
+  <li class="t-ok"><span class="t-title">implement · 批次 1–3</span> <span class="t-meta">r022–r040 · T002 地圖 ∥ T003 pointer ∥ T007 契約註記 → T004 layout 測試（segA/segB 盲態分工；r025/r030/r031 三次 dispatch 層 infra 重派零損失）→ T005 README 修復 ∥ T006 Dockerfile → r040 容器門首次全綠</span></li>
+  <li class="t-ok"><span class="t-title">implement · T008 conformance</span> <span class="t-meta">r032 · jq 矩陣 9/9（expression 凍結、獨立重跑 twice）</span></li>
+  <li class="t-ok"><span class="t-title">implement · T009 兩段式落地</span> <span class="t-meta">r041 · propose→獨立核驗 6 項→用戶裁決→apply：<strong>v24→v25、N_land=25</strong>（human-gated；f137daf）</span></li>
+  <li class="t-ok"><span class="t-title">implement · T010 鏡像同步</span> <span class="t-meta">簿記 · byte-identical live v25</span></li>
+  <li class="t-ok"><span class="t-title">implement · T011/T012 串行驗證</span> <span class="t-meta">r043 · SC-005 合成刪除 C2 被標記＋Q6 coverage 100%＋<strong>Q7 五樁 abort 實燒實錄</strong>（missing/empty/junk/壞分隔/無數據行）</span></li>
+  <li class="t-ok"><span class="t-title">implement · T013 ship sweep</span> <span class="t-meta">r044 · 容器門 1,283/0 ×2、FR-012 敏感路徑 0、Q9 5/5、Q3/Q4/Q5 紅綠恢復</span></li>
+  <li class="t-ok"><span class="t-title">終驗雙 boxer</span> <span class="t-meta">r045 ∥ r046 · <strong>雙 PASS</strong>（blocking=0；M1–M12 機械全綠、19/19 FR/SC 錨點、覆蓋集 21≡21、Check A/B 獨立 reimplement）</span></li>
+  <li class="t-ok"><span class="t-title">backlog 批</span> <span class="t-meta">r047 文書對賬（fd9189f）→ r050 覆蓋枚舉去重（117ea7d）→ r051 v26 backlog ①②③（9eb920f，N_land 邊界仍 25）→ r052 README 漂移清理（7b5c8d4）</span></li>
+  <li class="t-ok"><span class="t-title">容器門（ship 態）</span> <span class="t-meta">r048 ship HEAD fd9189f：<strong>1,283 passed／8 skipped／0 failed</strong>，exit 0（Principle I 交付裁決生效）；r053 HEAD 7b5c8d4 複綠（tests 重構無回歸）</span></li>
+  <li class="t-ok"><span class="t-title">retrospective</span> <span class="t-meta">r054 · 336 行／9 節；Ontology 3 lesson 全 succeeded</span></li>
+  <li class="t-ok"><span class="t-title">殘留清理</span> <span class="t-meta">r055 · 五項全決（見 §6）；台賬補賬至 273 條全綠</span></li>
+</ul>
+
+<!-- ============ 5. 質量與指標 ============ -->
+<h2>5 · 質量與指標</h2>
+<h3>5.1 交付門</h3>
+<table>
+  <tr><th>門</th><th>結果</th><th>證據</th></tr>
+  <tr><td>容器門（make test）</td><td><strong>1,283 passed／8 skipped／0 failed ×4</strong>（r040 首次全綠／r044 基線／r048 ship 態／r053 收尾態）</td><td>台賬 e 事件 anchor；Constitution Principle I</td></tr>
+  <tr><td>host suite</td><td><strong>1,291 passed</strong></td><td>各批次整合與 r047/r050/r052 複核</td></tr>
+  <tr><td>終驗雙 boxer</td><td><strong>雙 PASS</strong>（blocking=0）</td><td>r045（M1–M12 全綠＋jq 9/9＋19/19 錨點）／r046（覆蓋集 21≡21＋四節依序＋import 圖交叉驗證）</td></tr>
+</table>
+<h3>5.2 token 與效率（台賬 50 條 metrics_backfilled 為準）</h3>
+<table>
+  <tr><th>指標</th><th class="num">數值</th><th>備註</th></tr>
+  <tr><td>input tokens 累計</td><td class="num"><strong>1,869,139</strong></td><td rowspan="2">50 條全補賬；<strong>r025 一條 degraded null</strong>（session_not_found，如實保留）；覆蓋 50/55 runs</td></tr>
+  <tr><td>output tokens 累計</td><td class="num"><strong>347,813</strong></td></tr>
+  <tr><td>返工結構</td><td class="num">2 次 stage rework＋3 次 infra 重派</td><td>plan/tasks 各單輪收口；任務級內容返工 <strong>0/13</strong>；infra 重派零任務損失</td></tr>
+</table>
+<h3>5.3 strike 與 OQ</h3>
+<ul class="plain">
+  <li><strong>strike</strong>：12 指紋（plan-drift×6＋task-defect×6）全部首現，<strong>strike=1</strong>；三振出局 <strong>0</strong>、跨輪碰撞 0、known-issues 升級 0。</li>
+  <li><strong>OQ 2 條，全閉環</strong>：OQ-001（tech-choice）用戶裁決路 (a)——anchor 記地圖哈希、零 server 改動；OQ-002（acceptance-relaxation）boxer r015 F1（HIGH）<strong>撤回</strong>「計劃替代」fallback——r043 五樁 abort 實燒實錄後閉環。</li>
+</ul>
+
+<!-- ============ 6. 殘留清理 ============ -->
+<h2>6 · 殘留清理（2027-01-02 用戶准令，五項全決）</h2>
+<table>
+  <tr><th style="width:22%">殘留項</th><th style="width:14%">處置</th><th>說明</th></tr>
+  <tr><td>push 殘留</td><td><span class="badge badge-ok">自解</span></td><td>用戶已推——remote main＝本地 HEAD 9e51169，ahead 0（此前本地跟蹤 ref 停舊致誤導）。</td></tr>
+  <tr><td>metrics 補賬</td><td><span class="badge badge-ok">訖</span></td><td>r054 末條由 r055 補賬（e0274：in 99,465／out 30,317／dur 1,354s）；<strong>50 條 metrics 全閉環</strong>（degraded null 僅 r025 先例一條，如實保留）。</td></tr>
+  <tr><td>e0221 envelope 異常</td><td><span class="badge badge-neutral">接納</span></td><td>歷史行無害冗餘（from/to/trigger 頂層與 payload 並存）；讀者零影響；append-only 不改寫。</td></tr>
+  <tr><td>e0114/e0120 id 空洞</td><td><span class="badge badge-neutral">接納</span></td><td>歷史空洞無害；全域唯一性與格式全綠，無 fold 影響。</td></tr>
+  <tr><td>r025 無終態轉換</td><td><span class="badge badge-ok">補記閉環</span></td><td>終態補記 e0270——recovery 裁決閘走完，<strong>A1 處置訖</strong>；fold 懸案清零。</td></tr>
+</table>
+
+<!-- ============ 7. 頁腳 ============ -->
+<footer>
+  <p>生成依據：<code>retrospective.md</code>（r054，336 行／9 節）＋ <code>events.jsonl</code> 273 條（至 e0275）＋ <code>hyperdrive-state.md</code> ＋ <code>spec.md</code>。數字基準＝r055 訖后台賬態：273 events／55 runs（r001–r055）／metrics 50 條（input 1,869,139／output 347,813，r025 一條 degraded null）；本摘要自身之 run 事件不入數。</p>
+  <p>生成時間：2027-01-02 05:15 UTC｜ run r056 · stage=summary。</p>
+  <p><strong>註</strong>：台賬（events.jsonl）為唯一權威來源；本頁為展示視圖，如與台賬不一致，以台賬為準。</p>
+</footer>
+
+</div>
+</body>
+</html>
