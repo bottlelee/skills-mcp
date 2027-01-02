@@ -52,9 +52,9 @@
 | 最終容器門 ② | r053 | verified（HEAD 7b5c8d4 容器門綠：1283/8/0——tests 重構無回歸） |
 | 覆盤收尾 | r054 | verified（retrospective.md 336 行/9 節；metrics 補賬 3/3；台賬 267 全綠） |
 
-## 累計 token（已回填 runs，不含 r005/r006 自身）
+## 累計 token（台賬 metrics_backfilled 為準——50 條全補賬；r025 degraded null 如實保留）
 
-1,085,403（r001: 41,498 ／ r002: 677,175 ／ r003: 42,364 ／ r004: 324,366）
+input **1,869,139** ／ output **347,813**（per-stage 明細見 retrospective.md 效率表）
 
 ## 未決事項摘要（HYPERDRIVE ON——自動採納記錄）
 
@@ -85,7 +85,7 @@
 
 1. ~~全部~~ 訖——feature 全案閉環（retrospective.md 入庫見閉環 commit）
 2. **候用戶終端 push**（ahead 數以 `git rev-list --count origin/main..master` 為準；本環境無寫钥匙，~/.ssh/github 為唯讀 deploy key）
-3. 殘留披露（非阻塞）：r054 自身會話＋本會話（唐三藏）metrics 候下一邊界補賬；retrospective §5.3 三項歷史觀察（e0221 envelope 頂層欄位重複——編排器書寫瑕疵／e0114、e0120 id 空洞／r025 無終態轉換→Action Item A1）——append-only 不改寫，候後續 feature 或覆盤處置
+3. ~~殘留披露~~ **全數resolved**（2027-01-02 用户准令清理）：**push 殘留自解**——用戶已推，remote main＝本地 HEAD 9e51169，ahead 0（此前本地跟蹤 ref 停舊致誤導）；**metrics**——r054 末條由 r055 補賬中（主會話本非台賬 run，無待補——前稟「本會話候補」係措辭之謬，正之）；**三項歷史觀察裁決**——e0221 無害冗餘（讀者零影響，接納為披露殘留，append-only 不改寫）、e0114/e0120 id 空洞無害（全域唯一，接納）、r025 終態補記閉環（e0270——A1 處置訖）
 
 ## 環境注記
 
