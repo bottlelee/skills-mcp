@@ -258,7 +258,7 @@ audit     (ts, op, action, proposal_id, scope, skill_id, new_version, reason, se
 
 | action | 計數 scope | 強制點 | 撞頂行為 |
 |---|---|---|---|
-| `create` / `restore` | 目標 `scope` 的 active 數（restore = 還原目的地） | propose 拒絕 + apply 前複查（authoritative） | **`CAP_REACHED`**，不產生提案 |
+| `create` / `restore` | 目標 `scope` 的 active 數（restore = 還原目的地） | propose 拒絕 + apply 前複查（authoritative） | **`CAP_REACHED`**，不產生提案（propose 側）；apply 側複查同碼 raise 擋下（零寫入、提案維持 pending——詳見「pending 提案」列） |
 | `move` | 目標 `target_scope`（源 scope 自動釋放一額） | 同上 | 同上 |
 | pending 提案 | **不計入** cap（propose 只查 active 數、**不**計 pending 數——49/50 時可同時存在多個 pending create 提案） | apply 串行決定 | 被擋提案**維持 pending**（內容未變、非 stale），該 scope 淘汰一個 skill 後舊提案可直接 apply，不需重新 propose |
 
