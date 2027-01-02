@@ -13,10 +13,20 @@ Consumers: human maintainers, dispatched agents (via [dispatch-injection-contrac
 
 | # | Section | Content | Requirement |
 |---|---|---|---|
-| 1 | `## Overview` | Container-level description of the service (what it is, what it owns as a system). One paragraph + at most a short list. **No C4-style layering** — this repo is one Python service. | FR-002 (service level), FR-013 |
+| 1 | `## Overview` | Container-level description of the service (what it is, what it owns as a system). Form: one lead-in paragraph + at most a short list; optionally, one **flat** Mermaid request-flow diagram of this single service (subgraph grouping aids readability only — a view of one service, not a layer model) and/or a small fixed-column table. **No C4-style layering** — this repo is one Python service. | FR-002 (service level), FR-013 |
 | 2 | `## Components` | The component table (§3 below) — one row per coverage-set member. | FR-002, FR-003, SC-001 |
 | 3 | `## Reusable infrastructure` | Inventory of capabilities that already exist and new work should reuse instead of rebuilding (FR-004). Each entry: `capability — owning path(s)` (pointer into the component table or an in-repo asset, e.g. `templates/skill.md`). At minimum it must cover the capabilities named in the spec: storage backends, locking/atomic writes, diff, index generation, merge candidates, frontmatter/validation/secret-scan, two-phase propose/apply orchestration, workflow ledger, HTTP dispatch/auth, config. | FR-004, US1-AS3 |
 | 4 | `## Boundary rules` | Cross-component dependency directions: the allowed edges, stated as rules (e.g. "workflow/ never imports store/ — existing FR-024 boundary"), plus the standing prohibition against inverting any edge listed without a same-commit map update (commit-discipline clause, see commit-discipline-contract.md). | FR-003 |
+
+**Amendment note (2027-01-02; owner-approved plan-one, D1 option a)**: the `## Overview` format clause
+(row 1 above) and the §5 anti-contract diagram clause were reworded so the shipped Overview — a
+lead-in paragraph plus **one flat Mermaid request-flow diagram** plus a small fixed-column table —
+matches the contract. Scope of the relaxation is deliberate and narrow: the diagram stays a
+**single-service, flat** view (FR-013); it is **not** a licence for multi-layer/C4 modeling, external
+platforms, or component hierarchies beyond the flat Components table. Provenance: research report
+`arch-doc-simplify-research.md` (§3.1, plan one) and adversarial-review ruling
+`arch-doc-simplify-review.md` (D1, option a). No machine gate changes (the layout/map checks never
+inspected Overview format).
 
 ## 3. Component table format (machine-checkable)
 
@@ -66,7 +76,7 @@ Normative rules:
 
 ## 5. Anti-contract (explicitly forbidden)
 
-- No multi-layer/C4 diagrams or component hierarchies beyond the flat table (FR-013).
+- No multi-layer/C4 diagrams or component hierarchies beyond the flat table (FR-013). The §2 overview diagram is permitted only as a flat, single-service request-flow view (no layer-modeling semantics); anything implying multi-layer/C4 modeling still fails closed.
 - No external platform references or hosted-modeling dependencies (FR-013, spec Scope Boundaries).
 - No hand-maintained derived state that duplicates the index or ledger (mirrors Constitution
   Principle III's "index is auto-generated" spirit — the map is authored prose, not a cache).
