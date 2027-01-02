@@ -189,7 +189,7 @@
   <li class="t-ok"><span class="t-title">backlog 批</span> <span class="t-meta">r047 文書對賬（fd9189f）→ r050 覆蓋枚舉去重（117ea7d）→ r051 v26 backlog ①②③（9eb920f，N_land 邊界仍 25）→ r052 README 漂移清理（7b5c8d4）</span></li>
   <li class="t-ok"><span class="t-title">容器門（ship 態）</span> <span class="t-meta">r048 ship HEAD fd9189f：<strong>1,283 passed／8 skipped／0 failed</strong>，exit 0（Principle I 交付裁決生效）；r053 HEAD 7b5c8d4 複綠（tests 重構無回歸）</span></li>
   <li class="t-ok"><span class="t-title">retrospective</span> <span class="t-meta">r054 · 336 行／9 節；Ontology 3 lesson 全 succeeded</span></li>
-  <li class="t-ok"><span class="t-title">殘留清理</span> <span class="t-meta">r055 · 五項全決（見 §6）；台賬補賬至 273 條全綠</span></li>
+  <li class="t-ok"><span class="t-title">殘留清理</span> <span class="t-meta">r055 · 五項全決（見 §8）；台賬補賬至 273 條全綠</span></li>
 </ul>
 
 <!-- ============ 5. 質量與指標 ============ -->
@@ -214,8 +214,31 @@
   <li><strong>OQ 2 條，全閉環</strong>：OQ-001（tech-choice）用戶裁決路 (a)——anchor 記地圖哈希、零 server 改動；OQ-002（acceptance-relaxation）boxer r015 F1（HIGH）<strong>撤回</strong>「計劃替代」fallback——r043 五樁 abort 實燒實錄後閉環。</li>
 </ul>
 
-<!-- ============ 6. 殘留清理 ============ -->
-<h2>6 · 殘留清理（2027-01-02 用戶准令，五項全決）</h2>
+<!-- ============ 6. Prompt 改進清單 ============ -->
+<h2>6 · Prompt 改進清單（源：retrospective.md §3.2）</h2>
+<p>兩條 PF 之落地屬命令 prompt 層、非本 feature 產物——列 §7 Action Items A5，候編排器／用戶裁決。</p>
+
+<h3>PF-1（源自 OQ-001；目標：<code>/speckit.specify</code> 命令 prompt）</h3>
+<pre class="mono" style="background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 0 4px 4px 0; padding: 10px 14px; margin: 8px 0; white-space: pre-wrap;">凡審計／追溯類 Success Criteria，入 spec 前必須先實測台賬 payload 契約（封閉 schema：contract.py 拒未知鍵）——確認審計聲稱可由既有欄位承載（如 anchor 自由文本＋定義審計查詢法）；不可承載時，要麼明示記錄機制（含改契約之範圍評估），要麼放軟聲明。未實測之審計聲稱不得寫入 SC。</pre>
+
+<h3>PF-2（源自 OQ-002；目標：<code>/speckit.tasks</code> 命令 prompt）</h3>
+<pre class="mono" style="background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 0 4px 4px 0; padding: 10px 14px; margin: 8px 0; white-space: pre-wrap;">強制驗收觀測（fail-closed 行為、容器門、live 驗證）不得設『計劃替代』fallback——無法執行時任務保持未完成並阻塞 ship，路由 triage。HYPERDRIVE ON 之自動採納不豁免 acceptance relaxation：此類觀測之取捨仍須 boxer 對照參照物裁決。</pre>
+
+<!-- ============ 7. Action Items ============ -->
+<h2>7 · Action Items（源：retrospective.md §6；每條綁證據，無證據者不入此節）</h2>
+<table>
+  <tr><th style="width:4%">#</th><th>建議</th><th>owner（具體到 skill/命令/prompt）</th><th>預期效果</th><th>可驗證判據</th><th>證據</th></tr>
+  <tr><td>A1</td><td>recovery 裁重派後，原 run 補終態轉換（failed/cancelled，依規則 14 裁決閘）</td><td>speckit-hyperdrive 規則 4/14＋speckit-hyperdrive-ledger 恢復節</td><td>fold 終態率可達 100%，recovery 不留 running 懸案</td><td>workflow_query_metrics 對本 feature fold：無非終態 run（r025 型懸案＝0）</td><td>e0111–e0122（r025 無終態）；005 ledger skill「恢復與 lazy 遷移」(a) 型</td></tr>
+  <tr><td>A2</td><td>dispatch 被拒／簿記 run 亦記 null+notes 之 metrics_backfilled（降級模式全覆蓋）</td><td>speckit-hyperdrive 批量回填協議</td><td>closing 邊界「全部已 dispatch 之 run 都有 metrics_backfilled 或 null+notes」零遺漏</td><td>下一 feature closing 邊界：無事件 run 數＝0</td><td>本 feature 5/54 無事件（r005/r030/r031/r047/r054）；r025 降級先例 e0190</td></tr>
+  <tr><td>A3</td><td>run_dispatched agent 欄位正規化列舉（拼音/中文擇一、固定枚舉）</td><td>speckit-hyperdrive dispatch 模板（agent 欄位契約）</td><td>聚合統計免_alias 合併，配置成本品質分析可直接機讀</td><td>下一 feature 台賬：agent 值 ∈ 固定枚舉（無 bajie/zhubajie 型同體異名）</td><td>r024 agent=bajie vs r052 agent=zhubajie；004 同款漂移（bajie/豬八戒）</td></tr>
+  <tr><td>A4</td><td>model 欄位 server enforcement 對齊（carry-over）</td><td>004 T24 F6 修復 batch（workflow 工具 server）</td><td>model 維度可分析（要麼非 null、要麼契約明示 null 合法）</td><td>enforcement 上線後 dispatch 實踐要麼帶非 null model、要麼 validation 明示接受 null</td><td>005 54/54 全 null；ledger skill model 契約注（004 實測 77/77 null）</td></tr>
+  <tr><td>A5</td><td>PF-1/PF-2 prompt 改寫落地（§3.2 文本）</td><td><code>/speckit.specify</code> 與 <code>/speckit.tasks</code> 命令 prompt（候用戶准令）</td><td>審計類 SC 先實測契約；強制驗收觀測無計劃替代出口</td><td>下一 feature：無 OQ-001 型矛盾 OQ、無「計劃替代」fallback 入 tasks.md</td><td>OQ-001/OQ-002（open-questions.jsonl）；r015 F1（e0069 gate evidence）</td></tr>
+  <tr><td>A6</td><td>workflow 工具 workflow root 配置對齊本倉（或文件化「root 不可達→manual append」為常態路徑）</td><td>workflow 工具部署配置（004 交付物）</td><td>台賬寫入回归 server 驗證快車徑（冪等/envelope 檢查內建）</td><td>workflow_query_metrics(005) 回 ledger_present:true 且 fold 與 manual 台賬一致</td><td>WORKFLOW_NOT_FOUND（本 run 實測）；hyperdrive-state 環境注記（「running server (9527) workflow root 達不到本倉」）</td></tr>
+</table>
+<p><strong>A5 注</strong>：落地 PF 改写涉及官方 Spec Kit 命令文件（005 范围受保护），候用户裁決。</p>
+
+<!-- ============ 8. 殘留清理 ============ -->
+<h2>8 · 殘留清理（2027-01-02 用戶准令，五項全決）</h2>
 <table>
   <tr><th style="width:22%">殘留項</th><th style="width:14%">處置</th><th>說明</th></tr>
   <tr><td>push 殘留</td><td><span class="badge badge-ok">自解</span></td><td>用戶已推——remote main＝本地 HEAD 9e51169，ahead 0（此前本地跟蹤 ref 停舊致誤導）。</td></tr>
@@ -225,7 +248,7 @@
   <tr><td>r025 無終態轉換</td><td><span class="badge badge-ok">補記閉環</span></td><td>終態補記 e0270——recovery 裁決閘走完，<strong>A1 處置訖</strong>；fold 懸案清零。</td></tr>
 </table>
 
-<!-- ============ 7. 頁腳 ============ -->
+<!-- ============ 9. 頁腳 ============ -->
 <footer>
   <p>生成依據：<code>retrospective.md</code>（r054，336 行／9 節）＋ <code>events.jsonl</code> 273 條（至 e0275）＋ <code>hyperdrive-state.md</code> ＋ <code>spec.md</code>。數字基準＝r055 訖后台賬態：273 events／55 runs（r001–r055）／metrics 50 條（input 1,869,139／output 347,813，r025 一條 degraded null）；本摘要自身之 run 事件不入數。</p>
   <p>生成時間：2027-01-02 05:15 UTC｜ run r056 · stage=summary。</p>
